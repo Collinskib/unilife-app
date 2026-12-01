@@ -1,0 +1,92 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import * as WebBrowser from 'expo-web-browser';
+import { api, API_BASE, getToken, setToken } from './api';
+
+export interface User {
+  id: number;
+  name: string;
+  username: string | null;
+  email: string;
+  avatar: string | null;
+  bio: string | null;
+  course: string | null;
+  year_of_study: number | null;
+  university: { id: number; name: string; short_name: string } | null;
+  county: { id: number; name: string } | null;
+  profile_visibility: string | null;
+  role: string | null;
+}
+
+interface AuthState {
+  user: User | null;
+  ready: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (data: Record<string, any>) => Promise<void>;
+  googleLogin: () => Promise<'new' | 'ok' | 'cancel'>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthState>(null as any);
+export const useAuth = () => useContext(AuthContext);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const refresh = async () => {
+    try {
+      setUser(await api.get<User>('/me'));
+    } catch {
+      await setToken(null);
+      setUser(null);
+    }
+  };
+
+  useEffect(() => {
+    (async () => {
+      if (await getToken()) await refresh();
+      setReady(true);
+    })();
+  }, []);
+
+  const login = async (email: string, password: string) => {
+    const res = await api.post('/login', { email, password });
+    await setToken(res.token);
+    setUser(res.user);
+  };
+
+  const register = async (data: Record<string, any>) => {
+    const res = await api.post('/register', data);
+    await setToken(res.token);
+    setUser(res.user);
+  };
+
+  // Opens the web Google OAuth flow in an in-app browser; the backend
+  // redirects back to unilife://auth?token=… once signed in.
+  const googleLogin = async (): Promise<'new' | 'ok' | 'cancel'> => {
+    const res = await WebBrowser.openAuthSessionAsync(
+      `${API_BASE}/auth/google?mobile=1`,
+      'unilife://auth'
+    );
+    if (res.type !== 'success') return 'cancel';
+    const url = new URL(res.url);
+    const token = url.searchParams.get('token');
+    if (!token) return 'cancel';
+    await setToken(token);
+    await refresh();
+    return url.searchParams.get('new') ? 'new' : 'ok';
+  };
+
+  const logout = async () => {
+    try { await api.post('/logout'); } catch {}
+    await setToken(null);
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, ready, login, register, googleLogin, logout, refresh }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
