@@ -1,0 +1,78 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { api } from '@/lib/api';
+import { Avatar, Button, Card } from '@/components/ui';
+import { Colors, Radius } from '@/constants/theme';
+
+export default function ListingDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const [l, setL] = useState<any>(null);
+
+  useEffect(() => { api.get(`/listings/${id}`).then(setL).catch(() => {}); }, [id]);
+  const save = async () => {
+    const r = await api.post(`/listings/${id}/save`);
+    setL((p: any) => ({ ...p, saved: r.saved }));
+  };
+  const dm = async () => {
+    const r = await api.post(`/people/${l.seller.id}/dm`);
+    router.push(`/chat/${r.id}`);
+  };
+
+  if (!l) return <SafeAreaView style={styles.safe} edges={['top']} />;
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.head}>
+        <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
+        <Text style={styles.headTitle} numberOfLines={1}>Listing</Text>
+        <Pressable onPress={save} hitSlop={8}><Text style={{ fontSize: 20 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+        <Card style={{ padding: 0, overflow: 'hidden' }}>
+          {l.photo
+            ? <Image source={{ uri: l.photo }} style={{ width: '100%', height: 230 }} />
+            : <View style={{ height: 180, backgroundColor: Colors.tealLight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 44 }}>🛍</Text></View>}
+          <View style={{ padding: 16, gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.price}>KSh {Number(l.price).toLocaleString()}</Text>
+              {!!l.negotiable && <View style={styles.pill}><Text style={styles.pillText}>Negotiable</Text></View>}
+              {!!l.is_sold && <View style={[styles.pill, { backgroundColor: '#b3261e' }]}><Text style={[styles.pillText, { color: '#fff' }]}>Sold</Text></View>}
+            </View>
+            <Text style={styles.title}>{l.title}</Text>
+            <Text style={styles.meta}>{l.category} · {l.condition}</Text>
+            {!!l.description && <Text style={styles.desc}>{l.description}</Text>}
+          </View>
+        </Card>
+        {!!l.seller && (
+          <Pressable onPress={() => router.push(`/person/${l.seller.id}`)}>
+            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Avatar uri={l.seller.avatar} name={l.seller.name} size={40} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sellerName}>{l.seller.name}</Text>
+                <Text style={styles.meta}>Seller · {l.seller.university ?? ''}</Text>
+              </View>
+              <Text style={{ color: Colors.teal, fontWeight: '700' }}>›</Text>
+            </Card>
+          </Pressable>
+        )}
+        {!l.is_mine && !l.is_sold && <Button title="Message seller" onPress={dm} />}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Colors.teal },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
+  headTitle: { color: Colors.cream, fontWeight: '800', fontSize: 16, flex: 1 },
+  price: { fontSize: 20, fontWeight: '800', color: Colors.teal },
+  pill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
+  pillText: { color: Colors.tealDeep, fontSize: 11, fontWeight: '800' },
+  title: { fontSize: 19, fontWeight: '800', color: Colors.ink },
+  meta: { fontSize: 12.5, color: 'rgba(26,46,44,0.6)', fontWeight: '600' },
+  desc: { fontSize: 14, color: 'rgba(26,46,44,0.8)', lineHeight: 20, marginTop: 4 },
+  sellerName: { fontSize: 15, fontWeight: '800', color: Colors.ink },
+});

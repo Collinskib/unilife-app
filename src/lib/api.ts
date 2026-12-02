@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Point this at wherever the Laravel app is reachable. On a real device use the
 // tunnel/LAN URL, not localhost (localhost = the phone itself).
-export const API_BASE = 'https://moderate-suburban-according-paragraphs.trycloudflare.com';
+export const API_BASE = 'https://unilife.co.ke';
 
 const TOKEN_KEY = 'unilife.token';
 let cachedToken: string | null = null;

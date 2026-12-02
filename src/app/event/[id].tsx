@@ -1,0 +1,71 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
+import { Button, Card } from '@/components/ui';
+import { Colors, Radius } from '@/constants/theme';
+
+export default function EventDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { user } = useAuth();
+  const router = useRouter();
+  const [e, setE] = useState<any>(null);
+
+  const load = () => api.get(`/events/${id}`).then(setE).catch(() => {});
+  useEffect(() => { load(); }, [id]);
+
+  const rsvp = async (type: string) => {
+    const r = await api.post(`/events/${id}/rsvp`, { type });
+    setE((p: any) => ({ ...p, status: r.status, attendees_count: r.attendees }));
+  };
+  const save = async () => {
+    const r = await api.post(`/events/${id}/save`);
+    setE((p: any) => ({ ...p, status: r.status }));
+  };
+
+  if (!e) return <SafeAreaView style={styles.safe} edges={['top']} />;
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.head}>
+        <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
+        <Text style={styles.headTitle} numberOfLines={1}>Event</Text>
+        <Pressable onPress={save} hitSlop={8}><Text style={{ fontSize: 20 }}>{e.status === 'saved' ? '🔖' : '🏷️'}</Text></Pressable>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+        <Card style={{ padding: 0, overflow: 'hidden' }}>
+          {e.cover
+            ? <Image source={{ uri: e.cover }} style={{ width: '100%', height: 200 }} />
+            : <View style={{ height: 160, backgroundColor: Colors.tealLight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 44 }}>📅</Text></View>}
+          <View style={{ padding: 16, gap: 8 }}>
+            <View style={styles.catPill}><Text style={styles.catPillText}>{e.category}</Text></View>
+            <Text style={styles.title}>{e.title}</Text>
+            <Text style={styles.meta}>🗓 {e.starts_label}</Text>
+            <Text style={styles.meta}>📍 {e.venue}</Text>
+            <Text style={styles.meta}>👥 {e.attendees_count} going · hosted by {e.organizer}</Text>
+            {!e.is_free && <Text style={[styles.meta, { color: Colors.teal, fontWeight: '800' }]}>🎟 KSh {e.price}</Text>}
+            {!!e.description && <Text style={styles.desc}>{e.description}</Text>}
+          </View>
+        </Card>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button title={e.status === 'going' ? 'Going ✓' : 'RSVP →'} onPress={() => rsvp('going')} />
+          <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} kind="cream" onPress={() => rsvp('interested')} />
+        </View>
+        <Button title="💬 Event group chat" kind="cream" onPress={() => router.push(`/event-chat/${e.id}`)} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Colors.teal },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
+  headTitle: { color: Colors.cream, fontWeight: '800', fontSize: 16, flex: 1 },
+  catPill: { alignSelf: 'flex-start', backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  catPillText: { color: Colors.tealDeep, fontSize: 11, fontWeight: '800' },
+  title: { fontSize: 20, fontWeight: '800', color: Colors.ink },
+  meta: { fontSize: 13, color: 'rgba(26,46,44,0.65)', fontWeight: '600' },
+  desc: { fontSize: 14, color: 'rgba(26,46,44,0.8)', lineHeight: 20, marginTop: 4 },
+});

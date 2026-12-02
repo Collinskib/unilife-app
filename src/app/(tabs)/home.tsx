@@ -1,0 +1,162 @@
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
+import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
+import { Colors, Radius } from '@/constants/theme';
+
+export default function Home() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const [tab, setTab] = useState('Events');
+  const [q, setQ] = useState('');
+  const [events, setEvents] = useState<any[]>([]);
+  const [people, setPeople] = useState<any[]>([]);
+  const [listings, setListings] = useState<any[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async (search = q) => {
+    try {
+      const qs = search ? `?q=${encodeURIComponent(search)}` : '';
+      const [ev, pe, li] = await Promise.all([
+        api.get(`/events${qs}`), api.get(`/people${qs}`), api.get(`/listings${qs}`),
+      ]);
+      setEvents(ev); setPeople(pe); setListings(li);
+    } catch {}
+  }, [q]);
+
+  useEffect(() => { load(); }, []);
+  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+
+  const rsvp = async (ev: any, type: string) => {
+    try {
+      const r = await api.post(`/events/${ev.id}/rsvp`, { type });
+      setEvents(es => es.map(e => e.id === ev.id ? { ...e, status: r.status, attendees_count: r.attendees } : e));
+    } catch {}
+  };
+  const saveEvent = async (ev: any) => {
+    const r = await api.post(`/events/${ev.id}/save`);
+    setEvents(es => es.map(e => e.id === ev.id ? { ...e, status: r.status } : e));
+  };
+  const follow = async (p: any) => {
+    const r = await api.post(`/people/${p.id}/follow`);
+    setPeople(ps => ps.map(x => x.id === p.id ? { ...x, following: r.following } : x));
+  };
+  const saveListing = async (l: any) => {
+    const r = await api.post(`/listings/${l.id}/save`);
+    setListings(ls => ls.map(x => x.id === l.id ? { ...x, saved: r.saved } : x));
+  };
+
+  const refreshCtl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />;
+  const searchBar = (
+    <View style={styles.searchRow}>
+      <Input style={{ flex: 1 }} placeholder={`Search ${tab.toLowerCase()}…`} value={q} onChangeText={setQ} onSubmitEditing={() => load(q)} returnKeyType="search" />
+      <Button title="Go" small onPress={() => load(q)} />
+    </View>
+  );
+
+  const eventCard = ({ item: e }: { item: any }) => (
+    <Card style={styles.evCard}>
+      <Pressable onPress={() => router.push(`/event/${e.id}`)}>
+        {e.cover
+          ? <Image source={{ uri: e.cover }} style={styles.evCover} />
+          : <View style={[styles.evCover, styles.evCoverPh]}><Text style={{ fontSize: 40 }}>📅</Text></View>}
+        <View style={styles.catPill}><Text style={styles.catPillText}>{e.category}</Text></View>
+      </Pressable>
+      <View style={{ padding: 14, gap: 6 }}>
+        <Pressable onPress={() => router.push(`/event/${e.id}`)}><Text style={styles.evTitle} numberOfLines={2}>{e.title}</Text></Pressable>
+        <Text style={styles.evMeta}>🗓 {e.starts_label}</Text>
+        <Text style={styles.evMeta}>📍 {e.venue}</Text>
+        <Text style={styles.evMeta}>👥 {e.attendees_count} going{e.university ? ` · ${e.university}` : ''}</Text>
+        <View style={styles.evActions}>
+          <Button title={e.status === 'going' ? 'Going ✓' : 'RSVP →'} small onPress={() => rsvp(e, 'going')} kind={e.status === 'going' ? 'cream' : 'gold'} />
+          <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} small kind="ghost" onPress={() => rsvp(e, 'interested')} />
+          <Pressable onPress={() => saveEvent(e)} hitSlop={8} style={{ padding: 4 }}>
+            <Text style={{ fontSize: 20 }}>{e.status === 'saved' ? '🔖' : '🏷️'}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Card>
+  );
+
+  const personCard = ({ item: p }: { item: any }) => (
+    <Pressable onPress={() => router.push(`/person/${p.id}`)}>
+      <Card style={styles.rowCard}>
+        <Avatar uri={p.avatar} name={p.name} size={56} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={styles.rowTitle} numberOfLines={1}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>{[p.course, p.year_of_study && `Yr ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.rowSubDim} numberOfLines={1}>{p.university}{p.followers_count != null ? ` · ${p.followers_count} followers` : ''}</Text>
+        </View>
+        <Button title={p.following ? 'Following' : 'Follow'} small kind={p.following ? 'cream' : 'gold'} onPress={() => follow(p)} />
+      </Card>
+    </Pressable>
+  );
+
+  const listingCard = ({ item: l }: { item: any }) => (
+    <Pressable onPress={() => router.push(`/listing/${l.id}`)}>
+      <Card style={styles.rowCard}>
+        {l.photo
+          ? <Image source={{ uri: l.photo }} style={styles.thumb} />
+          : <View style={[styles.thumb, styles.evCoverPh]}><Text style={{ fontSize: 24 }}>🛍️</Text></View>}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={styles.rowTitle} numberOfLines={1}>{l.title}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>{l.category}{l.condition ? ` · ${l.condition}` : ''}</Text>
+          <Text style={styles.rowSubDim} numberOfLines={1}>{l.seller?.name ?? ''}</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <View style={styles.pricePill}><Text style={styles.priceText}>KSh {Number(l.price).toLocaleString()}</Text></View>
+          <Pressable onPress={() => saveListing(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+        </View>
+      </Card>
+    </Pressable>
+  );
+
+  const data = tab === 'Events' ? events : tab === 'People' ? people : listings;
+  const renderItem = tab === 'Events' ? eventCard : tab === 'People' ? personCard : listingCard;
+  const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: 'Marketplace' } as const;
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <Header user={user} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: setTab }} onBell={() => router.push('/notifications')} />
+      {user && user.email_verified === false && <VerifyBanner email={user.email} />}
+      <FlatList
+        data={data}
+        keyExtractor={x => String(x.id)}
+        renderItem={renderItem}
+        refreshControl={refreshCtl}
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 30 }}
+        ListHeaderComponent={
+          <View style={{ gap: 10 }}>
+            <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
+            {searchBar}
+          </View>
+        }
+        ListEmptyComponent={<Empty text={`No ${tab.toLowerCase()} here yet${tab === 'Events' ? ' — create the first one!' : '.'}`} />}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Colors.teal },
+  pageTitle: { color: Colors.cream, fontSize: 24, fontWeight: '800', marginTop: 4 },
+  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  evCard: { padding: 0, overflow: 'hidden' },
+  evCover: { width: '100%', height: 160, backgroundColor: Colors.tealLight },
+  evCoverPh: { alignItems: 'center', justifyContent: 'center' },
+  catPill: { position: 'absolute', top: 10, left: 10, backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  catPillText: { color: Colors.tealDeep, fontSize: 11, fontWeight: '800' },
+  evTitle: { fontSize: 17, fontWeight: '800', color: Colors.ink },
+  evMeta: { fontSize: 12.5, color: 'rgba(26,46,44,0.65)', fontWeight: '600' },
+  evActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  rowCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rowTitle: { fontSize: 15.5, fontWeight: '800', color: Colors.ink },
+  rowSub: { fontSize: 12.5, color: 'rgba(26,46,44,0.65)', fontWeight: '600' },
+  rowSubDim: { fontSize: 12, color: 'rgba(26,46,44,0.45)', fontWeight: '600' },
+  thumb: { width: 56, height: 56, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
+  pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5 },
+});

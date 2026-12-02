@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { api, API_BASE, getToken, setToken } from './api';
 
 export interface User {
@@ -7,6 +8,7 @@ export interface User {
   name: string;
   username: string | null;
   email: string;
+  email_verified: boolean;
   avatar: string | null;
   bio: string | null;
   course: string | null;
@@ -63,11 +65,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Opens the web Google OAuth flow in an in-app browser; the backend
-  // redirects back to unilife://auth?token=… once signed in.
+  // redirects back to the app with a token. The return URL is
+  // exp://…/--/auth inside Expo Go and unilife://auth in a real build.
   const googleLogin = async (): Promise<'new' | 'ok' | 'cancel'> => {
+    const returnUrl = Linking.createURL('auth');
     const res = await WebBrowser.openAuthSessionAsync(
-      `${API_BASE}/auth/google?mobile=1`,
-      'unilife://auth'
+      `${API_BASE}/auth/google?mobile=1&return=${encodeURIComponent(returnUrl)}`,
+      returnUrl
     );
     if (res.type !== 'success') return 'cancel';
     const url = new URL(res.url);
