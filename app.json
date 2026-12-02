@@ -39,6 +39,17 @@
     ],
     "experiments": {
       "reactCompiler": false
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "ae67d34d-7bc1-45be-9128-2fdf1ba23cc3"
+      }
+    },
+    "owner": "unilife808"
   }
 }
