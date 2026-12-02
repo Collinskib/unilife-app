@@ -25,9 +25,9 @@ export default function EventDetail() {
     setE((p: any) => ({ ...p, status: r.status }));
   };
 
-  if (!e) return <SafeAreaView style={styles.safe} edges={['top']} />;
+  if (!e) return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} />;
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.head}>
         <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
         <Text style={styles.headTitle} numberOfLines={1}>Event</Text>

@@ -158,7 +158,9 @@ export function VerifyBanner({ email }: { email: string }) {
   return (
     <View style={styles.verifyWrap}>
       <Text style={styles.verifyText}>
-        {sent ? `Verification link re-sent to ${email} — check your inbox.` : `Verify your email — we sent a link to ${email}.`}
+        {sent
+          ? `Verification link re-sent to ${email} — check your inbox (and spam folder).`
+          : `Verify your email — we sent a link to ${email}. Check your inbox and spam folder.`}
       </Text>
       {!sent && (
         <Pressable onPress={resend} disabled={busy} hitSlop={8}>

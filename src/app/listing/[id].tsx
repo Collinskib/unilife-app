@@ -21,9 +21,9 @@ export default function ListingDetail() {
     router.push(`/chat/${r.id}`);
   };
 
-  if (!l) return <SafeAreaView style={styles.safe} edges={['top']} />;
+  if (!l) return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} />;
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.head}>
         <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
         <Text style={styles.headTitle} numberOfLines={1}>Listing</Text>

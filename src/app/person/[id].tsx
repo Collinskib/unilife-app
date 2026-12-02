@@ -23,9 +23,9 @@ export default function Person() {
     router.push(`/chat/${r.id}`);
   };
 
-  if (!p) return <SafeAreaView style={styles.safe} edges={['top']} />;
+  if (!p) return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} />;
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.head}>
         <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
         <Text style={styles.headTitle} numberOfLines={1}>Profile</Text>
