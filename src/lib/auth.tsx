@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { api, API_BASE, getToken, setToken } from './api';
+import { registerForPush } from './push';
 
 export interface User {
   id: number;
@@ -51,6 +52,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setReady(true);
     })();
   }, []);
+
+  useEffect(() => {
+    if (user) registerForPush();
+  }, [user]);
 
   const login = async (email: string, password: string) => {
     const res = await api.post('/login', { email, password });

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "593230492927",
+    "project_id": "unilife-808",
+    "storage_bucket": "unilife-808.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:593230492927:android:74633491776b09030188ca",
+        "android_client_info": {
+          "package_name": "ke.co.unilife"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "593230492927-gcqs29jk4osdcoon0rvv7ukk3db2u35h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGPWBrVyrvk0P6fo-8OKghnNxSfJhHlKA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "593230492927-gcqs29jk4osdcoon0rvv7ukk3db2u35h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
