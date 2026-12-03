@@ -57,13 +57,33 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Pin OTA update channel
-        run: |
-          node -e "const fs=require('fs');const a=JSON.parse(fs.readFileSync('app.json','utf8'));a.expo.updates=a.expo.updates||{};a.expo.updates.requestHeaders=Object.assign({},a.expo.updates.requestHeaders,{'expo-channel-name':process.env.CHANNEL});fs.writeFileSync('app.json',JSON.stringify(a,null,2)+'\n')"
-          grep -A3 '"requestHeaders"' app.json
-
       - name: Expo prebuild (generate android/)
         run: npx expo prebuild --platform android --no-install
+
+      - name: Pin OTA update channel in manifest
+        # Injected into AndroidManifest (not app.json) so the expo-updates
+        # fingerprint stays identical to `eas update` publishes — putting
+        # requestHeaders in app.json changes the fingerprint and breaks OTA.
+        working-directory: android
+        env:
+          CHANNEL: ${{ env.CHANNEL }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          p = 'app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          key = 'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY'
+          value = '{&quot;expo-channel-name&quot;:&quot;' + os.environ['CHANNEL'] + '&quot;}'
+          item = f'    <meta-data android:name="{key}" android:value="{value}"/>'
+          assert key not in s, 'request headers already present'
+          anchor = '<application'
+          i = s.index(anchor)
+          j = s.index('>', i) + 1
+          s = s[:j] + '\n' + item + s[j:]
+          open(p, 'w').write(s)
+          print('patched AndroidManifest.xml')
+          EOF
+          grep -n "REQUEST_HEADERS_KEY" app/src/main/AndroidManifest.xml
 
       - name: Restore upload keystore
         run: echo "${{ secrets.UNILIFE_KEYSTORE_BASE64 }}" | base64 -d > android/app/unilife-upload.jks
