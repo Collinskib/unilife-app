@@ -518,7 +518,7 @@ export default function ChatThread() {
         ) : (
           <View style={s.composer}>
             <Pressable onPress={() => setAttachOpen(true)} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }]}>
-              <Text style={{ color: Colors.teal, fontSize: 20, marginTop: -2 }}>＋</Text>
+              <Text style={{ color: Colors.cream, fontSize: 20, marginTop: -2 }}>＋</Text>
             </Pressable>
             <TextInput
               style={s.input} value={body} onChangeText={(t) => {
