@@ -1,14 +1,24 @@
 name: Android APK
 
-# Builds a debug APK (expo prebuild + gradle assembleDebug) on every push to
-# master and on demand. Download the artifact from the Actions run page.
+# Builds a signed release APK (expo prebuild + gradle assembleRelease) on
+# every push to master and on demand. The APK embeds expo-updates and is
+# pinned to the CHANNEL env (default: preview) so it receives OTA updates.
+# Download the artifact from the Actions run page.
 on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Update channel to embed (preview|production)'
+        required: false
+        default: 'preview'
 
 permissions:
   contents: read
+
+env:
+  CHANNEL: ${{ inputs.channel || 'preview' }}
 
 jobs:
   apk:
@@ -32,19 +42,59 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Pin OTA update channel
+        run: |
+          node -e "const fs=require('fs');const a=JSON.parse(fs.readFileSync('app.json','utf8'));a.expo.updates=a.expo.updates||{};a.expo.updates.requestHeaders=Object.assign({},a.expo.updates.requestHeaders,{'expo-channel-name':process.env.CHANNEL});fs.writeFileSync('app.json',JSON.stringify(a,null,2)+'\n')"
+          grep -A3 '"requestHeaders"' app.json
+
       - name: Expo prebuild (generate android/)
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build debug APK
+      - name: Restore upload keystore
+        run: echo "${{ secrets.UNILIFE_KEYSTORE_BASE64 }}" | base64 -d > android/app/unilife-upload.jks
+
+      - name: Inject release signing config
+        working-directory: android
+        run: |
+          python3 - <<'EOF'
+          p = 'app/build.gradle'
+          s = open(p).read()
+          anchor = "        }\n    }\n    buildTypes {"
+          release_cfg = (
+              "        }\n"
+              "        release {\n"
+              "            storeFile file('unilife-upload.jks')\n"
+              "            storePassword System.getenv('UNILIFE_STORE_PASSWORD')\n"
+              "            keyAlias System.getenv('UNILIFE_KEY_ALIAS')\n"
+              "            keyPassword System.getenv('UNILIFE_KEY_PASSWORD')\n"
+              "        }\n"
+              "    }\n"
+              "    buildTypes {"
+          )
+          assert anchor in s, 'signingConfigs anchor not found'
+          s = s.replace(anchor, release_cfg, 1)
+          rel = s.index('release {', s.index('buildTypes {'))
+          dbg = s.index('signingConfig signingConfigs.debug', rel)
+          s = s[:dbg] + 'signingConfig signingConfigs.release' + s[dbg + len('signingConfig signingConfigs.debug'):]
+          open(p, 'w').write(s)
+          print('patched build.gradle')
+          EOF
+          grep -n "signingConfigs.release\|unilife-upload" app/build.gradle
+
+      - name: Build release APK
         uses: gradle/actions/setup-gradle@v4
 
-      - name: assembleDebug
+      - name: assembleRelease
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        env:
+          UNILIFE_STORE_PASSWORD: ${{ secrets.UNILIFE_STORE_PASSWORD }}
+          UNILIFE_KEY_ALIAS: ${{ secrets.UNILIFE_KEY_ALIAS }}
+          UNILIFE_KEY_PASSWORD: ${{ secrets.UNILIFE_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: unilife-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: unilife-release-apk-${{ env.CHANNEL }}
+          path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
