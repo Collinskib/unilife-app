@@ -25,7 +25,17 @@ export default function EventDetail() {
     setE((p: any) => ({ ...p, status: r.status }));
   };
 
-  if (!e) return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} />;
+  if (!e) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <View style={styles.head}>
+          <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
+          <Text style={styles.headTitle}>Event</Text>
+        </View>
+        <Text style={styles.loading}>Loading event…</Text>
+      </SafeAreaView>
+    );
+  }
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.head}>
@@ -49,7 +59,7 @@ export default function EventDetail() {
           </View>
         </Card>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button title={e.status === 'going' ? 'Going ✓' : 'RSVP →'} onPress={() => rsvp('going')} />
+          <Button title={e.status === 'going' ? 'Joined ✓' : 'Join'} onPress={() => rsvp('going')} />
           <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} kind="cream" onPress={() => rsvp('interested')} />
         </View>
         <Button title="💬 Event group chat" kind="cream" onPress={() => router.push(`/event-chat/${e.id}`)} />
@@ -68,4 +78,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '800', color: Colors.ink },
   meta: { fontSize: 13, color: 'rgba(26,46,44,0.65)', fontWeight: '600' },
   desc: { fontSize: 14, color: 'rgba(26,46,44,0.8)', lineHeight: 20, marginTop: 4 },
+  loading: { color: 'rgba(247,244,232,0.7)', fontSize: 14, fontWeight: '600', textAlign: 'center', marginTop: 40 },
 });

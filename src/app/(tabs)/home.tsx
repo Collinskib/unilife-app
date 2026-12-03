@@ -99,7 +99,7 @@ export default function Home() {
         <Text style={styles.evMeta}>📍 {e.venue}</Text>
         <Text style={styles.evMeta}>👥 {e.attendees_count} going{e.university ? ` · ${e.university}` : ''}</Text>
         <View style={styles.evActions}>
-          <Button title={e.status === 'going' ? 'Going ✓' : 'RSVP →'} small onPress={() => rsvp(e, 'going')} kind={e.status === 'going' ? 'cream' : 'gold'} />
+          <Button title={e.status === 'going' ? 'Joined ✓' : 'Join'} small onPress={() => rsvp(e, 'going')} kind={e.status === 'going' ? 'cream' : 'gold'} />
           <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} small kind="ghost" onPress={() => rsvp(e, 'interested')} />
           <Pressable onPress={() => saveEvent(e)} hitSlop={8} style={{ padding: 4 }}>
             <Text style={{ fontSize: 20 }}>{e.status === 'saved' ? '🔖' : '🏷️'}</Text>
