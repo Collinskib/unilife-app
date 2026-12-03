@@ -1,5 +1,6 @@
 // UniLife API client — talks to the Laravel backend with a Sanctum bearer token.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 
 // Point this at wherever the Laravel app is reachable. On a real device use the
 // tunnel/LAN URL, not localhost (localhost = the phone itself).
@@ -58,3 +59,64 @@ export const api = {
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   del: <T = any>(path: string) => request<T>('DELETE', path),
 };
+
+// Resolve a server media path (/storage/…) or absolute URL to a fetchable URI.
+export function mediaUrl(path?: string | null): string | undefined {
+  if (!path) return undefined;
+  return path.startsWith('http') ? path : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+// Multipart chat upload — same auth as api.postForm but with a longer timeout
+// for photos/videos and a friendly error on failure.
+export async function apiUpload(
+  path: string,
+  file: { uri: string; name: string; type: string },
+  fields: Record<string, any> = {},
+): Promise<any> {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined && v !== null && v !== '') fd.append(k, String(v));
+  }
+  fd.append('attach', { uri: file.uri, name: file.name, type: file.type } as any);
+  const token = await getToken();
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { method: 'POST', headers, body: fd, signal: ctrl.signal });
+  } catch (e: any) {
+    if (e?.name === 'AbortError') throw new ApiError(0, { message: 'Upload timed out — check your connection.' });
+    throw new ApiError(0, { message: 'Network error — check your connection.' });
+  } finally {
+    clearTimeout(timer);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data;
+}
+
+// Fetch a view-once attachment exactly once (server marks it consumed) and
+// return a local file URI the image/audio/video components can play.
+export async function fetchViewOnce(messageId: number): Promise<string> {
+  const token = await getToken();
+  const res = await fetch(`${API_BASE}/api/chat/media/${messageId}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, { message: res.status === 410 ? 'Already viewed' : 'Could not open' });
+  }
+  const blob = await res.blob();
+  const ext = (res.headers.get('Content-Type') ?? 'application/octet-stream')
+    .split('/')[1]?.split(';')[0]?.replace('jpeg', 'jpg').replace('quicktime', 'mov') ?? 'bin';
+  const path = `${FileSystem.cacheDirectory}vo-${messageId}.${ext}`;
+  const b64 = await new Promise<string>((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve((fr.result as string).split(',')[1]);
+    fr.onerror = reject;
+    fr.readAsDataURL(blob);
+  });
+  await FileSystem.writeAsStringAsync(path, b64, { encoding: 'base64' });
+  return path;
+}

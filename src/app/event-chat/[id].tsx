@@ -1,44 +1,88 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
 import { useAuth } from '@/lib/auth';
-import { api } from '@/lib/api';
-import { Button, Input } from '@/components/ui';
+import { api, apiUpload, mediaUrl, ApiError } from '@/lib/api';
+import { Avatar } from '@/components/ui';
+import { showAlert } from '@/lib/alert';
+import { AudioBubble, VideoBubble, StageVideo, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
+import ImageEditor from '@/components/ImageEditor';
 import { Colors } from '@/constants/theme';
+
+type Msg = MediaMsg & {
+  id: number; sender_id: number; sender_name?: string; sender_photo?: string | null;
+  body: string; time: string; at?: string;
+  pinned?: boolean; host?: boolean; edited?: boolean; deleted?: boolean;
+  reply?: { id: number; mine: boolean; name: string; body: string; kind?: string | null; deleted?: boolean } | null;
+};
+
+const KIND_LABEL: Record<string, string> = { image: '📷 Photo', audio: '🎤 Voice note', video: '🎬 Video', file: '📄 File' };
+const replyPreview = (r: NonNullable<Msg['reply']>) =>
+  r.deleted ? '🚫 deleted' : (r.body || KIND_LABEL[r.kind ?? ''] || '…');
+
+function dayLabel(at?: string): string | null {
+  if (!at) return null;
+  const d = new Date(at);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  if (d.toDateString() === new Date(now.getTime() - 864e5).toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
 
 export default function EventChat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const router = useRouter();
-  const [msgs, setMsgs] = useState<any[]>([]);
+  const [items, setItems] = useState<Msg[]>([]);
   const [title, setTitle] = useState('Event chat');
-  const [pinned, setPinned] = useState<any>(null);
-  const [draft, setDraft] = useState('');
+  const [pinned, setPinned] = useState<{ id: number; body: string; sender_name?: string } | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [isHost, setIsHost] = useState(false);
   const [denied, setDenied] = useState(false);
+  const [body, setBody] = useState('');
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<Msg | null>(null);
+  const [replying, setReplying] = useState<Msg | null>(null);
+  const [att, setAtt] = useState<Staged | null>(null);
+  const [recSecs, setRecSecs] = useState(0);
+  const [recording, setRecording] = useState(false);
+  const [viewer, setViewer] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const lastId = useRef(0);
-  const list = useRef<FlatList>(null);
+  const flat = useRef<FlatList>(null);
+  const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
-  const merge = (rows: any[], updates: Record<string, any>) => {
-    setMsgs(prev => {
-      const map = new Map(prev.map(m => [m.id, m]));
-      for (const m of rows) map.set(m.id, m);
-      for (const [mid, u] of Object.entries(updates)) {
-        const cur = map.get(+mid);
-        if (cur) map.set(+mid, { ...cur, deleted: u.deleted ?? cur.deleted, edited: u.edited ?? cur.edited, pinned: u.pinned ?? cur.pinned, body: u.deleted ? '' : (u.body ?? cur.body) });
-      }
-      return [...map.values()].sort((a, b) => a.id - b.id);
-    });
-  };
-
-  const poll = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      const after = lastId.current ? `?after=${lastId.current}` : '';
-      const d = await api.get(`/events/${id}/chat${after}`);
-      if (d.messages?.length) lastId.current = d.messages[d.messages.length - 1].id;
-      merge(d.messages ?? [], d.updates ?? {});
-      if (d.event_title) setTitle(d.event_title);
-      setPinned(d.pinned ?? null);
+      const d = await api.get(`/events/${id}/chat${lastId.current ? `?after=${lastId.current}` : ''}`);
+      if (d.messages?.length) {
+        lastId.current = Math.max(lastId.current, d.messages[d.messages.length - 1].id);
+        setItems((old) => {
+          const seen = new Set(old.map((m) => m.id));
+          const fresh = d.messages.filter((m: Msg) => !seen.has(m.id));
+          return fresh.length ? [...old, ...fresh] : old;
+        });
+      }
+      if (d.updates) {
+        setItems((old) => old.map((m) => {
+          const u = d.updates[m.id];
+          if (!u) return m;
+          const next = { ...m };
+          if (u.deleted && !m.deleted) { next.deleted = true; next.body = ''; next.attachment = null; next.attachment_kind = null; }
+          else if (u.edited !== !!m.edited || u.body !== m.body) { next.edited = !!u.edited; next.body = u.body; }
+          if (u.pinned !== undefined) next.pinned = !!u.pinned;
+          return next;
+        }));
+      }
+      if (d.pinned !== undefined) setPinned(d.pinned);
+      if (d.host !== undefined) setIsHost(!!d.host);
+      if (d.muted !== undefined) setMuted(!!d.muted);
       setDenied(false);
     } catch (e: any) {
       if (e?.status === 403) setDenied(true);
@@ -46,83 +90,507 @@ export default function EventChat() {
   }, [id]);
 
   useEffect(() => {
-    poll();
-    const t = setInterval(poll, 5000);
+    load();
+    const t = setInterval(load, 4000);
     return () => clearInterval(t);
-  }, [poll]);
+  }, [load]);
 
-  useEffect(() => { api.get(`/events/${id}`).then(e => setTitle(e.title)).catch(() => {}); }, [id]);
+  useEffect(() => { api.get(`/events/${id}`).then((e) => setTitle(e.title)).catch(() => {}); }, [id]);
 
   const send = async () => {
-    const body = draft.trim();
-    if (!body) return;
-    setDraft('');
+    const b = body.trim();
+    if (editing) {
+      const mid = editing.id; setEditing(null); setBody('');
+      try {
+        await api.post(`/events/${id}/chat`, { do: 'edit', mid, body: b });
+        setItems((old) => old.map((m) => m.id === mid ? { ...m, body: b, edited: true } : m));
+      } catch (e: any) { showAlert('Couldn’t edit', e instanceof ApiError ? e.firstError() : e?.message); setEditing(editing); setBody(b); }
+      return;
+    }
+    if ((!b && !att) || sending || denied) return;
+    setSending(true); setBody('');
+    const a = att; setAtt(null);
+    const rep = replying; setReplying(null);
     try {
-      const d = await api.post(`/events/${id}/chat`, { do: 'send', body });
-      if (d.message) { lastId.current = Math.max(lastId.current, d.message.id); merge([d.message], {}); }
-    } catch { setDraft(body); }
+      const fields: Record<string, any> = { body: b };
+      if (a?.kind === 'video' && a.trimEnd) { fields.trim_start = a.trimStart ?? 0; fields.trim_end = a.trimEnd; }
+      if (rep) fields.reply_to = rep.id;
+      const d = a
+        ? await apiUpload(`/events/${id}/chat`, { uri: a.uri, name: a.name, type: a.mime }, fields)
+        : await api.post(`/events/${id}/chat`, fields);
+      if (d.message) {
+        lastId.current = Math.max(lastId.current, d.message.id);
+        setItems((old) => (old.some((m) => m.id === d.message.id) ? old : [...old, d.message as Msg]));
+      }
+    } catch (e: any) {
+      showAlert('Couldn’t send', e instanceof ApiError ? e.firstError() : e?.message);
+      setBody(b); setAtt(a);
+    } finally { setSending(false); }
   };
 
-  return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <View style={styles.head}>
-        <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headName} numberOfLines={1}>{title}</Text>
-          <Text style={styles.headSub}>Event group chat</Text>
-        </View>
-        <Pressable onPress={() => router.push(`/event/${id}`)}><Text style={styles.headLink}>Event ›</Text></Pressable>
+  const toggleSel = (m: Msg) => setSel((old) => {
+    const next = new Set(old);
+    if (next.has(m.id)) next.delete(m.id); else next.add(m.id);
+    return next;
+  });
+  const editSel = () => {
+    const m = items.find((x) => sel.has(x.id));
+    if (!m) return;
+    setEditing(m); setBody(m.body); setSel(new Set());
+  };
+  const delSel = () => {
+    const chosen = items.filter((m) => sel.has(m.id));
+    const allDeletable = chosen.length > 0 && chosen.every((m) => (m.sender_id === user?.id || isHost) && !m.deleted);
+    showAlert(`Delete ${sel.size} message${sel.size === 1 ? '' : 's'}?`, '', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete for me', onPress: () => delSelGo('me') },
+      ...(allDeletable ? [{ text: 'Delete for everyone', style: 'destructive' as const, onPress: () => delSelGo('everyone') }] : []),
+    ]);
+  };
+  const delSelGo = async (forWhom: 'me' | 'everyone') => {
+    const ids = [...sel]; setSel(new Set());
+    try {
+      const d = await api.post(`/events/${id}/chat`, { do: 'delete', for: forWhom, ids: ids.join(',') });
+      if (forWhom === 'me') {
+        const gone = new Set<number>(d.hidden ?? ids);
+        setItems((old) => old.filter((m) => !gone.has(m.id)));
+      } else {
+        const gone = new Set<number>(d.deleted ?? []);
+        setItems((old) => old.map((m) => gone.has(m.id)
+          ? { ...m, deleted: true, body: '', attachment: null, attachment_kind: null, pinned: false } : m));
+      }
+    } catch (e: any) { showAlert('Couldn’t delete', e instanceof ApiError ? e.firstError() : e?.message); }
+  };
+  const replySel = () => {
+    const m = items.find((x) => sel.has(x.id));
+    if (!m) return;
+    setReplying(m); setEditing(null); setSel(new Set());
+  };
+  const repSel = () => {
+    const m = items.find((x) => sel.has(x.id));
+    if (!m) return;
+    setSel(new Set());
+    showAlert(`Report ${m.sender_name ?? 'this'}'s message?`, 'Tell us briefly what’s wrong.', [
+      { text: 'Cancel', style: 'cancel' },
+      ...['Spam', 'Harassment', 'Unsafe or harmful'].map((reason) => ({
+        text: reason,
+        onPress: async () => {
+          try {
+            await api.post('/reports', { reportable_type: 'event_message', reportable_id: m.id, reason });
+            showAlert('Report sent', 'Thanks — we’ll review it.');
+          } catch (e: any) { showAlert('Couldn’t report', e instanceof ApiError ? e.firstError() : e?.message); }
+        },
+      })),
+    ]);
+  };
+
+  const stage = (uri: string, name: string, mime: string, kind: Staged['kind']) =>
+    setAtt({ uri, name, mime, kind });
+
+  const pickImage = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
+    const a = r.assets?.[0];
+    if (!r.canceled && a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
+  };
+
+  const pickVideo = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], videoMaxDuration: 120 });
+    const a = r.assets?.[0];
+    if (!r.canceled && a) stage(a.uri, a.fileName ?? 'video.mp4', a.mimeType ?? 'video/mp4', 'video');
+  };
+
+  const pickDoc = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+    const a = r.assets?.[0];
+    if (!r.canceled && a) stage(a.uri, a.name, a.mimeType ?? 'application/octet-stream', 'file');
+  };
+
+  const toggleRecord = async () => {
+    if (recording) {
+      setRecording(false);
+      if (recTimer.current) clearInterval(recTimer.current);
+      await recorder.stop();
+      if (recorder.uri) stage(recorder.uri, 'voice-note.m4a', 'audio/mp4', 'audio');
+      return;
+    }
+    const { granted } = await requestRecordingPermissionsAsync();
+    if (!granted) { showAlert('Microphone needed', 'Allow mic access to send voice notes.'); return; }
+    try {
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecording(true); setRecSecs(0);
+      recTimer.current = setInterval(() => setRecSecs((x) => x + 1), 1000);
+    } catch { showAlert('Could not record', 'Try again.'); }
+  };
+
+  const cancelRecord = async () => {
+    setRecording(false);
+    if (recTimer.current) clearInterval(recTimer.current);
+    try { await recorder.stop(); } catch { /* nothing staged */ }
+  };
+
+  const attach = () => showAlert('Attach', '', [
+    { text: '📷  Photo', onPress: pickImage },
+    { text: '🎬  Video', onPress: pickVideo },
+    { text: '🎤  Voice note', onPress: toggleRecord },
+    { text: '📄  Document', onPress: pickDoc },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
+
+  const renderAttachment = (m: Msg) => {
+    const url = mediaUrl(m.attachment);
+    if (!url) return null;
+    if (m.attachment_kind === 'image') return (
+      <Pressable onPress={() => setViewer(url)}>
+        <Image source={{ uri: url }} style={s.attImg} />
+      </Pressable>
+    );
+    if (m.attachment_kind === 'audio') return <AudioBubble uri={url} mine={m.sender_id === user?.id} seed={m.id} />;
+    if (m.attachment_kind === 'video') return <VideoBubble uri={url} trimStart={m.trim_start} trimEnd={m.trim_end} />;
+    return (
+      <View style={b.fileRow}>
+        <Text style={{ fontSize: 17 }}>📄</Text>
+        <Text numberOfLines={1} style={[b.fileName, m.sender_id === user?.id ? { color: '#fff' } : { color: Colors.ink }]}>
+          {m.attachment_name || 'attachment'}
+        </Text>
       </View>
-      {!!pinned && (
-        <View style={styles.pinBar}><Text style={styles.pinText} numberOfLines={1}>📌 {pinned.body}</Text></View>
-      )}
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+    );
+  };
+
+  const pinMsg = (mid: number, on: boolean) =>
+    api.post(`/events/${id}/chat`, { do: on ? 'pin' : 'unpin', mid }).then(load).catch(() => {});
+  const toggleMute = () =>
+    api.post(`/events/${id}/chat`, { do: muted ? 'unmute' : 'mute' }).then(() => setMuted(!muted)).catch(() => {});
+
+  const selecting = sel.size > 0;
+  const selOne = sel.size === 1 ? items.find((x) => sel.has(x.id)) : undefined;
+  const canEditSel = !!selOne && selOne.sender_id === user?.id && !selOne.deleted && !!selOne.body;
+  const canPinSel = isHost && !!selOne && !selOne.deleted;
+  const canReplySel = !!selOne && !selOne.deleted;
+  const canRepSel = !!selOne && selOne.sender_id !== user?.id;
+
+  const canSend = !!(body.trim() || att);
+
+  // Day separators between rows.
+  type Row = { key: string; sep: string } | { key: string; msg: Msg };
+  const rows = useMemo<Row[]>(() => {
+    const final: Row[] = [];
+    items.forEach((m, i) => {
+      const sep = dayLabel(m.at);
+      const prev = items[i - 1];
+      if (sep && (!prev || dayLabel(prev.at) !== sep)) final.push({ key: `sep-${m.id}`, sep });
+      final.push({ key: `m-${m.id}`, msg: m });
+    });
+    return final;
+  }, [items]);
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={s.head}>
+          {selecting ? (
+            <>
+              <Pressable onPress={() => setSel(new Set())} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                <Text style={s.back}>✕</Text>
+              </Pressable>
+              <Text style={s.headTitle}>{sel.size} selected</Text>
+              <View style={{ flex: 1 }} />
+              {canReplySel && <Pressable onPress={replySel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>↩</Text></Pressable>}
+              {canRepSel && <Pressable onPress={repSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>⚑</Text></Pressable>}
+              {canPinSel && <Pressable onPress={() => { if (selOne) { pinMsg(selOne.id, !selOne.pinned); setSel(new Set()); } }} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>📌</Text></Pressable>}
+              {canEditSel && <Pressable onPress={editSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>✏️</Text></Pressable>}
+              <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>🗑</Text></Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                <Text style={s.back}>‹</Text>
+              </Pressable>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.headTitle} numberOfLines={1}>{title}</Text>
+                <Text style={s.headSub}>{isHost ? 'You’re hosting' : 'Event group chat'}</Text>
+              </View>
+              <Pressable onPress={() => router.push(`/event/${id}`)} hitSlop={8}>
+                <Text style={s.headLink}>Event ›</Text>
+              </Pressable>
+              <Pressable onPress={toggleMute} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                <Text style={{ fontSize: 17 }}>{muted ? '🔕' : '🔔'}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+        {!!pinned && (
+          <Pressable style={s.pinBar} onLongPress={() => isHost && pinned && pinMsg(pinned.id, false)}>
+            <Text numberOfLines={1} style={s.pinText}>📌 {pinned.body || 'Pinned message'}</Text>
+          </Pressable>
+        )}
         <FlatList
-          ref={list}
-          data={msgs}
-          keyExtractor={m => String(m.id)}
-          contentContainerStyle={{ padding: 14, gap: 6 }}
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
-          renderItem={({ item: m }) => {
+          ref={flat}
+          data={rows}
+          keyExtractor={(r) => r.key}
+          contentContainerStyle={{ padding: 12, flexGrow: 1 }}
+          onContentSizeChange={() => flat.current?.scrollToEnd({ animated: false })}
+          onScrollToIndexFailed={({ averageItemLength, index }) => {
+            flat.current?.scrollToOffset({ offset: (averageItemLength || 60) * index });
+            setTimeout(() => flat.current?.scrollToIndex({ index, viewPosition: 0.5 }), 100);
+          }}
+          ListEmptyComponent={
+            <Text style={s.empty}>{denied ? 'Only the host and people going can read this chat — RSVP first.' : 'No messages yet — say hi!'}</Text>
+          }
+          renderItem={({ item: r }) => {
+            if ('sep' in r) return <View style={s.dayWrap}><Text style={s.day}>{r.sep}</Text></View>;
+            const m = r.msg;
             const mine = m.sender_id === user?.id;
             return (
-              <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
-                {!mine && <Text style={styles.senderName}>{m.sender_name}{m.host ? ' · host' : ''}</Text>}
-                <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
+              <Pressable
+                onLongPress={() => { if (!selecting) setSel(new Set([m.id])); }}
+                onPress={() => { if (selecting) toggleSel(m); }}
+                delayLongPress={350}
+                style={[s.row, mine && { justifyContent: 'flex-end' }, sel.has(m.id) && s.rowSel]}>
+                {!mine && (
+                  <Pressable onPress={() => m.sender_id && router.push(`/person/${m.sender_id}`)}>
+                    <Avatar uri={mediaUrl(m.sender_photo)} name={m.sender_name} size={28} />
+                  </Pressable>
+                )}
+                <View style={[s.bubble, mine ? s.mine : s.theirs]}>
+                  {!mine && !m.deleted && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={s.sender}>{m.sender_name}</Text>
+                      {!!m.host && <Text style={s.hostTag}>host</Text>}
+                    </View>
+                  )}
                   {m.deleted
-                    ? <Text style={[styles.bubbleText, { fontStyle: 'italic', opacity: 0.6 }]}>🚫 deleted</Text>
-                    : <Text style={styles.bubbleText}>{m.body}</Text>}
-                  <Text style={styles.meta}>{m.time}{m.edited ? ' · edited' : ''}{m.pinned ? ' 📌' : ''}</Text>
+                    ? <Text style={[s.delTxt, mine ? s.mineTxt : s.theirTxt]}>🚫 This message was deleted</Text>
+                    : (
+                      <>
+                        {m.reply && (
+                          <Pressable onPress={() => {
+                            const idx = rows.findIndex((x) => 'msg' in x && x.msg.id === m.reply!.id);
+                            if (idx >= 0) flat.current?.scrollToIndex({ index: idx, viewPosition: 0.5 });
+                          }} style={[s.quote, mine ? s.quoteMine : s.quoteTheirs]}>
+                            <Text numberOfLines={1} style={[s.quoteName, mine ? s.quoteTxtMine : s.quoteNameTheirs]}>
+                              {m.reply.mine ? 'You' : m.reply.name}
+                            </Text>
+                            <Text numberOfLines={2} style={[s.quoteBody, mine ? s.quoteTxtMine : s.quoteBodyTheirs]}>
+                              {replyPreview(m.reply)}
+                            </Text>
+                          </Pressable>
+                        )}
+                        {renderAttachment(m)}
+                        {m.body ? <Text style={mine ? s.mineTxt : s.theirTxt}>{m.body}</Text> : null}
+                      </>
+                    )}
+                  <Text style={[s.time, !mine && { color: 'rgba(26,46,44,0.45)' }]}>
+                    {m.time}{m.edited ? ' · edited' : ''}{m.pinned ? ' 📌' : ''}
+                  </Text>
                 </View>
-              </View>
+              </Pressable>
             );
           }}
-          ListEmptyComponent={<Text style={styles.empty}>{denied ? 'Only the host and people going can read this chat — RSVP first.' : 'No messages yet — say hi!'}</Text>}
         />
-        <View style={styles.composer}>
-          <Input style={{ flex: 1 }} placeholder={denied ? 'RSVP to join the chat' : 'Message the group…'} value={draft} onChangeText={setDraft} onSubmitEditing={send} editable={!denied} />
-          <Button title="Send" small onPress={send} disabled={!draft.trim() || denied} />
-        </View>
+
+        {replying && (
+          <View style={s.editBar}>
+            <Text style={s.replyArrow}>↩</Text>
+            <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 3, borderLeftColor: Colors.gold, paddingLeft: 8 }}>
+              <Text numberOfLines={1} style={[s.editTxt, { fontWeight: '700' }]}>
+                {replying.sender_id === user?.id ? 'You' : (replying.sender_name ?? 'them')}
+              </Text>
+              <Text numberOfLines={1} style={s.editTxt}>{replying.body || KIND_LABEL[replying.attachment_kind ?? ''] || '…'}</Text>
+            </View>
+            <Pressable onPress={() => setReplying(null)} hitSlop={8}>
+              <Text style={{ color: Colors.muted, fontSize: 15, fontWeight: '700' }}>✕</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {editing && (
+          <View style={s.editBar}>
+            <Text style={s.editTxt}>✏️ Editing message</Text>
+            <Pressable onPress={() => { setEditing(null); setBody(''); }} hitSlop={8}>
+              <Text style={{ color: Colors.muted, fontSize: 15, fontWeight: '700' }}>✕</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {recording ? (
+          <View style={s.composer}>
+            <View style={s.recPill}>
+              <View style={s.recDot} />
+              <Text style={s.recTime}>{fmtSecs(recSecs)}</Text>
+              <Text style={s.recHint}>recording…</Text>
+            </View>
+            <Pressable onPress={cancelRecord} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }]}>
+              <Text style={{ color: Colors.danger, fontSize: 16, fontWeight: '700' }}>✕</Text>
+            </Pressable>
+            <Pressable onPress={toggleRecord} hitSlop={8} style={({ pressed }) => [s.round, pressed && { opacity: 0.8 }]}>
+              <Text style={{ color: '#fff', fontSize: 15 }}>⏹</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={s.composer}>
+            <Pressable onPress={attach} disabled={denied} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }, denied && { opacity: 0.4 }]}>
+              <Text style={{ color: Colors.teal, fontSize: 20, marginTop: -2 }}>＋</Text>
+            </Pressable>
+            <TextInput
+              style={s.input} value={body} onChangeText={setBody}
+              placeholder={denied ? 'RSVP to join the chat' : 'Message the group…'} placeholderTextColor={Colors.muted} multiline
+              editable={!denied}
+              onSubmitEditing={send} returnKeyType="send" blurOnSubmit />
+            {canSend && !denied ? (
+              <Pressable onPress={send} disabled={sending} hitSlop={8} style={({ pressed }) => [s.round, pressed && { opacity: 0.8 }]}>
+                <Text style={{ color: '#fff', fontSize: 17, fontWeight: '700', marginTop: -1 }}>↑</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={toggleRecord} disabled={denied} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }, denied && { opacity: 0.4 }]}>
+                <Text style={{ fontSize: 17 }}>🎤</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {att && (
+          <View style={s.stageBar}>
+            {att.kind === 'video' ? (
+              <StageVideo att={att} onTrim={(ts, te) => setAtt((a) => a ? { ...a, trimStart: ts, trimEnd: te } : a)} />
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {att.kind === 'image'
+                  ? <Image source={{ uri: att.uri }} style={s.stageThumb} />
+                  : att.kind === 'audio'
+                    ? <View style={{ flex: 1 }}><AudioBubble uri={att.uri} mine seed={0} /></View>
+                    : <View style={[s.stageThumb, s.stageThumbPh]}>
+                        <Text style={{ fontSize: 18 }}>📄</Text>
+                      </View>}
+                {att.kind !== 'audio' && (
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={s.stageName}>{att.name}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: att.kind === 'video' ? 4 : 8 }}>
+              {att.kind === 'image' && (
+                <Pressable onPress={() => setEditorOpen(true)} hitSlop={6} style={({ pressed }) => [s.onceChip, pressed && { opacity: 0.8 }]}>
+                  <Text style={s.onceChipTxt}>✂ edit photo</Text>
+                </Pressable>
+              )}
+              <View style={{ flex: 1 }} />
+              <Pressable onPress={() => setAtt(null)} hitSlop={8} style={({ pressed }) => [s.stageX, pressed && { opacity: 0.6 }]}>
+                <Text style={{ color: Colors.muted, fontSize: 15, fontWeight: '700' }}>✕</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
       </KeyboardAvoidingView>
+
+      {/* Full-screen media viewer — taps anywhere to dismiss */}
+      <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
+        <Pressable style={s.viewerBg} onPress={() => setViewer(null)}>
+          {viewer && <Image source={{ uri: viewer }} style={s.viewerImg} resizeMode="contain" />}
+          <Text style={s.viewerX}>✕</Text>
+        </Pressable>
+      </Modal>
+
+      {att?.kind === 'image' && (
+        <ImageEditor uri={att.uri} visible={editorOpen}
+          onDone={(u) => { setAtt((a) => a ? { ...a, uri: u, name: 'edited.jpg', mime: 'image/jpeg' } : a); setEditorOpen(false); }}
+          onCancel={() => setEditorOpen(false)} />
+      )}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.teal },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: 'rgba(247,244,232,0.12)' },
-  back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
-  headName: { color: Colors.cream, fontWeight: '800', fontSize: 15.5 },
-  headSub: { color: Colors.muted, fontSize: 11.5 },
+  head: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
+    paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(247,244,232,0.12)',
+    backgroundColor: Colors.teal,
+  },
+  iconBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 },
+  back: { fontSize: 30, color: Colors.gold, marginTop: -5 },
+  headTitle: { fontWeight: '700', color: Colors.cream, fontSize: 16 },
+  headSub: { color: Colors.muted, fontSize: 11.5, marginTop: 1 },
   headLink: { color: Colors.gold, fontWeight: '700', fontSize: 13 },
-  pinBar: { backgroundColor: 'rgba(245,184,0,0.15)', paddingHorizontal: 14, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: 'rgba(245,184,0,0.3)' },
+  menuDots: { fontSize: 20, color: Colors.gold, fontWeight: '700' },
+  dayWrap: { alignItems: 'center', marginVertical: 10 },
+  day: {
+    backgroundColor: 'rgba(247,244,232,0.14)', color: Colors.muted, fontSize: 11.5, fontWeight: '600',
+    borderRadius: 99, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden',
+  },
+  pinBar: {
+    backgroundColor: 'rgba(245,184,0,0.15)', paddingHorizontal: 14, paddingVertical: 7,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(245,184,0,0.3)',
+  },
   pinText: { color: Colors.gold, fontSize: 12.5, fontWeight: '600' },
-  senderName: { color: Colors.gold, fontSize: 11, fontWeight: '700', marginLeft: 8, marginBottom: 2 },
-  bubble: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, gap: 3 },
-  mine: { backgroundColor: Colors.gold, borderBottomRightRadius: 4 },
-  theirs: { backgroundColor: Colors.cream, borderBottomLeftRadius: 4 },
-  bubbleText: { color: Colors.tealDeep, fontSize: 14.5 },
-  meta: { fontSize: 10, color: 'rgba(26,46,44,0.5)', alignSelf: 'flex-end' },
-  composer: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: 'rgba(247,244,232,0.12)' },
+  row: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginBottom: 4 },
+  rowSel: { backgroundColor: 'rgba(245,184,0,0.12)', borderRadius: 14 },
+  bubble: { maxWidth: '78%', borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+  mine: { backgroundColor: Colors.gold, borderBottomRightRadius: 5 },
+  theirs: { backgroundColor: Colors.cream, borderWidth: 1, borderColor: 'rgba(26,46,44,0.08)', borderBottomLeftRadius: 5 },
+  mineTxt: { color: Colors.tealDeep, fontSize: 15.5, lineHeight: 21 },
+  theirTxt: { color: Colors.ink, fontSize: 15.5, lineHeight: 21 },
+  sender: { fontSize: 12.5, fontWeight: '700', color: '#8a6410' },
+  hostTag: { fontSize: 10.5, fontWeight: '700', color: Colors.teal, backgroundColor: 'rgba(11,61,58,0.1)', borderRadius: 99, paddingHorizontal: 7, paddingVertical: 1, overflow: 'hidden' },
+  time: { fontSize: 10, marginTop: 2, alignSelf: 'flex-end', marginLeft: 30 },
+  attImg: { width: 210, height: 210, borderRadius: 12, marginBottom: 4, backgroundColor: 'rgba(26,46,44,0.08)' },
   empty: { color: Colors.muted, textAlign: 'center', marginTop: 60, fontSize: 13.5, paddingHorizontal: 30 },
+  composer: {
+    flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10,
+    paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(247,244,232,0.12)',
+    backgroundColor: Colors.teal,
+  },
+  round: {
+    width: 42, height: 42, borderRadius: 21, backgroundColor: Colors.gold,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  roundGhost: { backgroundColor: 'rgba(247,244,232,0.14)' },
+  input: {
+    flex: 1, backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.2)',
+    borderRadius: 21, paddingHorizontal: 15, paddingTop: 10, paddingBottom: 10,
+    color: Colors.cream, fontSize: 15.5, maxHeight: 110,
+  },
+  recPill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 42,
+    backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.2)', borderRadius: 21, paddingHorizontal: 15,
+  },
+  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#c03221' },
+  recTime: { color: Colors.cream, fontWeight: '700', fontSize: 14, fontVariant: ['tabular-nums'] },
+  recHint: { color: Colors.muted, fontSize: 13, flex: 1 },
+  stageBar: {
+    marginHorizontal: 10, marginBottom: 8,
+    backgroundColor: Colors.cream, borderWidth: 1, borderColor: Colors.line, borderRadius: 14, padding: 8,
+  },
+  stageThumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: Colors.line },
+  stageThumbPh: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(26,46,44,0.06)' },
+  stageName: { color: Colors.ink, fontSize: 13.5, fontWeight: '600' },
+  onceChip: {
+    alignSelf: 'flex-start', borderWidth: 1, borderColor: Colors.line,
+    borderRadius: 99, paddingHorizontal: 10, paddingVertical: 3,
+  },
+  onceChipTxt: { fontSize: 11.5, color: Colors.ink, fontWeight: '600' },
+  editBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginHorizontal: 10, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 7,
+    backgroundColor: 'rgba(247,244,232,0.14)', borderRadius: 12,
+  },
+  editTxt: { color: Colors.cream, fontSize: 13, fontWeight: '600' },
+  replyArrow: { color: Colors.gold, fontSize: 18, fontWeight: '700', marginRight: 8 },
+  quote: {
+    borderLeftWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 5,
+  },
+  quoteMine: { borderLeftColor: '#D9A100', backgroundColor: 'rgba(8,48,46,0.25)' },
+  quoteTheirs: { borderLeftColor: Colors.gold, backgroundColor: 'rgba(245,184,0,0.14)' },
+  quoteName: { fontSize: 12.5, fontWeight: '700' },
+  quoteNameTheirs: { color: '#B8860B' },
+  quoteTxtMine: { color: 'rgba(247,244,232,0.85)' },
+  quoteBody: { fontSize: 13, lineHeight: 17 },
+  quoteBodyTheirs: { color: Colors.ink },
+  bubbleDel: { opacity: 0.75 },
+  delTxt: { fontStyle: 'italic', fontSize: 14.5 },
+  viewerBg: { flex: 1, backgroundColor: 'rgba(10,14,12,0.94)', justifyContent: 'center' },
+  viewerImg: { width: '100%', height: '82%' },
+  viewerX: { position: 'absolute', top: 54, right: 22, color: '#fff', fontSize: 26, fontWeight: '700' },
+  stageX: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(26,46,44,0.07)' },
 });

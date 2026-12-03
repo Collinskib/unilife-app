@@ -1,6 +1,6 @@
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -14,20 +14,22 @@ export default function Home() {
   const [q, setQ] = useState('');
   const [events, setEvents] = useState<any[]>([]);
   const [people, setPeople] = useState<any[]>([]);
+  const [friends, setFriends] = useState<any[]>([]);
   const [listings, setListings] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [msgBusy, setMsgBusy] = useState<number | null>(null);
 
   const load = useCallback(async (search = q) => {
     try {
       const qs = search ? `?q=${encodeURIComponent(search)}` : '';
-      const [ev, pe, li] = await Promise.all([
-        api.get(`/events${qs}`), api.get(`/people${qs}`), api.get(`/listings${qs}`),
+      const [ev, pe, li, fr] = await Promise.all([
+        api.get(`/events${qs}`), api.get(`/people${qs}`), api.get(`/listings${qs}`), api.get('/me/following'),
       ]);
-      setEvents(ev); setPeople(pe); setListings(li);
+      setEvents(ev); setPeople(pe); setListings(li); setFriends(fr);
     } catch {}
   }, [q]);
 
-  useEffect(() => { load(); }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
   const rsvp = async (ev: any, type: string) => {
@@ -42,7 +44,21 @@ export default function Home() {
   };
   const follow = async (p: any) => {
     const r = await api.post(`/people/${p.id}/follow`);
-    setPeople(ps => ps.map(x => x.id === p.id ? { ...x, following: r.following } : x));
+    if (r.following) {
+      // Moves from discovery into the friends row straight away.
+      setPeople(ps => ps.filter(x => x.id !== p.id));
+      setFriends(fs => [{ ...p, following: true }, ...fs.filter(x => x.id !== p.id)]);
+    } else {
+      setFriends(fs => fs.filter(x => x.id !== p.id));
+    }
+  };
+  const message = async (p: any) => {
+    if (msgBusy !== null) return;
+    setMsgBusy(p.id);
+    try {
+      const r = await api.post(`/people/${p.id}/dm`);
+      router.push(`/chat/${r.id}`);
+    } catch {} finally { setMsgBusy(null); }
   };
   const saveListing = async (l: any) => {
     const r = await api.post(`/listings/${l.id}/save`);
@@ -89,6 +105,7 @@ export default function Home() {
           <Text style={styles.rowTitle} numberOfLines={1}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
           <Text style={styles.rowSub} numberOfLines={1}>{[p.course, p.year_of_study && `Yr ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
           <Text style={styles.rowSubDim} numberOfLines={1}>{p.university}{p.followers_count != null ? ` · ${p.followers_count} followers` : ''}</Text>
+          {!!p.fun_fact && <Text style={styles.rowFunFact} numberOfLines={1}>“{p.fun_fact}”</Text>}
         </View>
         <Button title={p.following ? 'Following' : 'Follow'} small kind={p.following ? 'cream' : 'gold'} onPress={() => follow(p)} />
       </Card>
@@ -132,6 +149,27 @@ export default function Home() {
           <View style={{ gap: 10 }}>
             <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
             {searchBar}
+            {tab === 'People' && friends.length > 0 && (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <Text style={styles.friendsLabel}>Your people</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }}>
+                  {friends.map((f) => (
+                    <Pressable key={f.id} onPress={() => router.push(`/person/${f.id}`)} style={styles.friendChip}>
+                      <View>
+                        <Avatar uri={f.avatar} name={f.name} size={58} />
+                        <Pressable onPress={() => message(f)} hitSlop={6} style={styles.msgBadge}>
+                          <Text style={{ fontSize: 13 }}>{msgBusy === f.id ? '…' : '💬'}</Text>
+                        </Pressable>
+                      </View>
+                      <Text numberOfLines={1} style={styles.friendName}>{f.name.split(' ')[0]}</Text>
+                      {!!f.fun_fact && (
+                        <Text numberOfLines={2} style={styles.friendFact}>“{f.fun_fact}”</Text>
+                      )}
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
           </View>
         }
         ListEmptyComponent={<Empty text={`No ${tab.toLowerCase()} here yet${tab === 'Events' ? ' — create the first one!' : '.'}`} />}
@@ -159,4 +197,14 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
   pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5 },
+  friendsLabel: { color: Colors.gold, fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  friendChip: { alignItems: 'center', gap: 4, width: 104 },
+  friendName: { fontSize: 12, fontWeight: '700', color: Colors.cream, textAlign: 'center' },
+  friendFact: { fontSize: 10, fontStyle: 'italic', color: 'rgba(247,244,232,0.6)', textAlign: 'center' },
+  rowFunFact: { fontSize: 11.5, fontStyle: 'italic', color: 'rgba(26,46,44,0.55)', fontWeight: '600' },
+  msgBadge: {
+    position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: 12,
+    backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: Colors.teal,
+  },
 });

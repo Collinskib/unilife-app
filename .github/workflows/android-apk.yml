@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CHANNEL: ${{ inputs.channel || 'preview' }}
 
@@ -25,6 +29,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/emulator \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/lib/jvm/temurin-*-jre* 2>/dev/null || true
+          sudo apt-get clean
+          df -h /
 
       - uses: actions/setup-node@v4
         with:

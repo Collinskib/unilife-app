@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, Modal, FlatList } from 'react-native';
+import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, Modal, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { Avatar, Button, Card, Header, Input, VerifyBanner } from '@/components/ui';
+import ImageEditor from '@/components/ImageEditor';
 import { Colors, Radius } from '@/constants/theme';
 
 function MiniPicker({ label, value, placeholder, options, onPick }: any) {
@@ -39,6 +42,8 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [photo, setPhoto] = useState<{ uri: string; b64?: string } | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState<string | null>(null);
 
   useEffect(() => { api.get('/meta').then(setMeta).catch(() => {}); }, []);
   useEffect(() => {
@@ -53,11 +58,31 @@ export default function Profile() {
   const county = meta.counties.find(c => c.id === f.county_id);
   const needsUni = !user?.university?.id;
 
+  // Photo flow (ported from nipange): pick → crop/edit → 640px JPEG → base64.
+  const pickPhoto = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const a = !r.canceled && r.assets?.[0];
+    if (a) setEditingPhoto(a.uri);
+  };
+  const onPhotoEdited = async (uri: string) => {
+    try {
+      const r = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 640 } }],
+        { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+      setPhoto({ uri: r.uri, b64: r.base64 ?? undefined });
+    } catch {
+      const r = await ImageManipulator.manipulateAsync(uri, [], { base64: true });
+      setPhoto({ uri, b64: r.base64 ?? undefined });
+    }
+    setEditingPhoto(null);
+  };
+
   const save = async () => {
     if (busy) return; setBusy(true); setMsg('');
     try {
-      await api.patch('/me', { ...f, year_of_study: f.year_of_study ? +f.year_of_study : undefined, university_id: f.university_id || undefined, county_id: f.county_id || undefined });
-      await refresh(); setEditing(false); setMsg('Profile saved ✓');
+      const body: Record<string, any> = { ...f, year_of_study: f.year_of_study ? +f.year_of_study : undefined, university_id: f.university_id || undefined, county_id: f.county_id || undefined };
+      if (photo?.b64) body.avatar_b64 = photo.b64;
+      await api.patch('/me', body);
+      await refresh(); setEditing(false); setPhoto(null); setMsg('Profile saved ✓');
     } catch (e) { setMsg(e instanceof ApiError ? e.firstError() : 'Could not save.'); }
     finally { setBusy(false); }
   };
@@ -90,6 +115,15 @@ export default function Profile() {
         {editing ? (
           <Card style={{ gap: 10 }}>
             <Text style={styles.name}>Edit profile</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              {photo
+                ? <Image source={{ uri: photo.uri }} style={styles.photoPrev} />
+                : <Avatar uri={user?.avatar} name={user?.name} size={64} />}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Profile photo</Text>
+                <Button title={photo ? 'Change photo' : 'Pick a photo'} kind="cream" small onPress={pickPhoto} />
+              </View>
+            </View>
             <View><Text style={styles.label}>Name</Text><Input value={f.name} onChangeText={v => setF(p => ({ ...p, name: v }))} /></View>
             <View><Text style={styles.label}>Username</Text><Input value={f.username} onChangeText={v => setF(p => ({ ...p, username: v }))} autoCapitalize="none" /></View>
             <MiniPicker label="University" value={uni?.name} placeholder="Pick your university" options={meta.universities} onPick={(o: any) => setF(p => ({ ...p, university_id: o.id }))} />
@@ -108,6 +142,11 @@ export default function Profile() {
 
         <Button title="Log out" kind="ghost" onPress={logout} />
       </ScrollView>
+
+      {!!editingPhoto && (
+        <ImageEditor uri={editingPhoto} visible
+          onDone={onPhotoEdited} onCancel={() => setEditingPhoto(null)} />
+      )}
     </SafeAreaView>
   );
 }
@@ -119,4 +158,5 @@ const styles = StyleSheet.create({
   bio: { fontSize: 13, color: 'rgba(26,46,44,0.75)', textAlign: 'center' },
   label: { fontSize: 12, fontWeight: '700', color: Colors.ink, marginBottom: 4 },
   picker: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Colors.white, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.line },
+  photoPrev: { width: 64, height: 64, borderRadius: Radius.md, backgroundColor: Colors.line },
 });

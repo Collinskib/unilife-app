@@ -17,7 +17,7 @@ export default function NewChat() {
   const search = async (term: string) => {
     setLoading(true);
     try {
-      setPeople(await api.get(`/people?scope=all${term ? `&q=${encodeURIComponent(term)}` : ''}`));
+      setPeople(await api.get(`/people?scope=all&include_followed=1${term ? `&q=${encodeURIComponent(term)}` : ''}`));
     } catch {}
     finally { setLoading(false); }
   };

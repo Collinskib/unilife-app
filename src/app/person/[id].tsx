@@ -37,6 +37,7 @@ export default function Person() {
           {!!p.username && <Text style={styles.meta}>@{p.username}</Text>}
           <Text style={styles.meta}>{[p.course, p.year_of_study && `Year ${p.year_of_study}`, p.university].filter(Boolean).join(' · ')}</Text>
           {!!p.bio && <Text style={styles.bio}>{p.bio}</Text>}
+          {!!p.fun_fact && <Text style={styles.funFact}>✨ Fun fact: {p.fun_fact}</Text>}
           <View style={{ flexDirection: 'row', gap: 18, marginTop: 4 }}>
             <Text style={styles.stat}><Text style={styles.statN}>{p.followers_count ?? 0}</Text> followers</Text>
             <Text style={styles.stat}><Text style={styles.statN}>{p.following_count ?? 0}</Text> following</Text>
@@ -88,6 +89,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 20, fontWeight: '800', color: Colors.ink },
   meta: { fontSize: 12.5, color: 'rgba(26,46,44,0.6)', fontWeight: '600', textAlign: 'center' },
   bio: { fontSize: 13, color: 'rgba(26,46,44,0.75)', textAlign: 'center' },
+  funFact: { fontSize: 12.5, fontStyle: 'italic', color: 'rgba(26,46,44,0.6)', textAlign: 'center' },
   stat: { fontSize: 13, color: 'rgba(26,46,44,0.65)' },
   statN: { fontWeight: '800', color: Colors.ink },
   section: { color: Colors.gold, fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
