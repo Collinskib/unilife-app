@@ -8,7 +8,7 @@
     "scheme": "unilife",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png"
     },
     "android": {
       "package": "ke.co.unilife",
@@ -27,6 +27,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-updates",
       "expo-notifications",
       [
         "expo-splash-screen",
@@ -35,7 +36,9 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-video"
     ],
     "experiments": {
       "reactCompiler": false
@@ -50,6 +53,14 @@
         "projectId": "ae67d34d-7bc1-45be-9128-2fdf1ba23cc3"
       }
     },
-    "owner": "unilife808"
+    "owner": "unilife808",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/ae67d34d-7bc1-45be-9128-2fdf1ba23cc3",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
