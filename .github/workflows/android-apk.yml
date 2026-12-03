@@ -1,18 +1,14 @@
 name: Android APK
 
 # Builds a signed release APK (expo prebuild + gradle assembleRelease) on
-# every push to master and on demand. The APK embeds expo-updates and is
-# pinned to the CHANNEL env (default: preview) so it receives OTA updates.
+# every push to master and on demand. The APK embeds expo-updates and picks
+# up its channel from app.json updates.requestHeaders (currently "preview"),
+# so it receives OTA updates published to the matching branch.
 # Download the artifact from the Actions run page.
 on:
   push:
     branches: [master]
   workflow_dispatch:
-    inputs:
-      channel:
-        description: 'Update channel to embed (preview|production)'
-        required: false
-        default: 'preview'
 
 permissions:
   contents: read
@@ -20,9 +16,6 @@ permissions:
 concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  CHANNEL: ${{ inputs.channel || 'preview' }}
 
 jobs:
   apk:
@@ -59,31 +52,6 @@ jobs:
 
       - name: Expo prebuild (generate android/)
         run: npx expo prebuild --platform android --no-install
-
-      - name: Pin OTA update channel in manifest
-        # Injected into AndroidManifest (not app.json) so the expo-updates
-        # fingerprint stays identical to `eas update` publishes — putting
-        # requestHeaders in app.json changes the fingerprint and breaks OTA.
-        working-directory: android
-        env:
-          CHANNEL: ${{ env.CHANNEL }}
-        run: |
-          python3 - <<'EOF'
-          import os
-          p = 'app/src/main/AndroidManifest.xml'
-          s = open(p).read()
-          key = 'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY'
-          value = '{&quot;expo-channel-name&quot;:&quot;' + os.environ['CHANNEL'] + '&quot;}'
-          item = f'    <meta-data android:name="{key}" android:value="{value}"/>'
-          assert key not in s, 'request headers already present'
-          anchor = '<application'
-          i = s.index(anchor)
-          j = s.index('>', i) + 1
-          s = s[:j] + '\n' + item + s[j:]
-          open(p, 'w').write(s)
-          print('patched AndroidManifest.xml')
-          EOF
-          grep -n "REQUEST_HEADERS_KEY" app/src/main/AndroidManifest.xml
 
       - name: Restore upload keystore
         run: echo "${{ secrets.UNILIFE_KEYSTORE_BASE64 }}" | base64 -d > android/app/unilife-upload.jks
@@ -130,6 +98,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: unilife-release-apk-${{ env.CHANNEL }}
+          name: unilife-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
