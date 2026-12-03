@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Radius } from '@/constants/theme';
 
 export type MenuItem = {
@@ -20,6 +21,7 @@ export default function MenuSheet({ visible, onClose, title, subtitle, items, ca
   items: MenuItem[];
   cancelLabel?: string;
 }) {
+  const insets = useSafeAreaInsets();
   const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -33,7 +35,8 @@ export default function MenuSheet({ visible, onClose, title, subtitle, items, ca
 
   const backdrop = { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) };
   const sheet = {
-    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }],
+    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [800, 0] }) }],
+    paddingBottom: 10 + insets.bottom,
   };
 
   const pick = (fn: () => void) => { onClose(); fn(); };
@@ -83,7 +86,6 @@ const s = StyleSheet.create({
     borderTopLeftRadius: Radius.lg + 4,
     borderTopRightRadius: Radius.lg + 4,
     paddingTop: 8,
-    paddingBottom: 14,
   },
   head: { alignItems: 'center', paddingVertical: 12, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: Colors.line },
   title: { fontSize: 15, fontWeight: '800', color: Colors.ink },

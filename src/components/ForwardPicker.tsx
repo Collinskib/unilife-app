@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { Avatar } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
@@ -15,12 +16,17 @@ export default function ForwardPicker({ visible, onClose, onPick, excludeConvers
   excludeConversationId?: number;
   excludeEventId?: number;
 }) {
+  const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
-  const [targets, setTargets] = useState<ForwardTarget[]>([]);
+  const [targets, setTargets] = useState<ForwardTarget[] | null>(null);
+  const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!visible) return;
+    let alive = true;
     api.get('/conversations').then((d) => {
+      if (!alive) return;
       const list: ForwardTarget[] = [
         ...(d.conversations ?? [])
           .filter((c: any) => c.id !== excludeConversationId)
@@ -30,10 +36,13 @@ export default function ForwardPicker({ visible, onClose, onPick, excludeConvers
           .map((g: any) => ({ type: 'event' as const, id: g.id, title: g.name, sub: `Group · ${g.starts_at ?? ''}` })),
       ];
       setTargets(list);
-    }).catch(() => setTargets([]));
-  }, [visible, excludeConversationId, excludeEventId]);
+      setError(false);
+    }).catch(() => { if (alive) setError(true); });
+    return () => { alive = false; };
+  }, [visible, reloadKey, excludeConversationId, excludeEventId]);
 
-  const filtered = targets.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase()));
+  const filtered = (targets ?? []).filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase()));
+  const retry = () => { setTargets(null); setError(false); setReloadKey((k) => k + 1); };
   const close = () => { setQ(''); onClose(); };
 
   return (
@@ -54,8 +63,14 @@ export default function ForwardPicker({ visible, onClose, onPick, excludeConvers
         <FlatList
           data={filtered}
           keyExtractor={(t) => `${t.type}-${t.id}`}
-          contentContainerStyle={{ padding: 14, gap: 8 }}
-          ListEmptyComponent={<Text style={s.empty}>{targets.length ? 'No chats match.' : 'No chats yet.'}</Text>}
+          contentContainerStyle={{ padding: 14, gap: 8, paddingBottom: 20 + insets.bottom }}
+          ListEmptyComponent={
+            targets === null
+              ? (error
+                ? <View style={s.state}><Text style={s.empty}>Could not load your chats.</Text><Pressable onPress={retry} hitSlop={8}><Text style={s.retry}>Tap to retry</Text></Pressable></View>
+                : <View style={s.state}><ActivityIndicator color={Colors.teal} size="large" /><Text style={s.empty}>Loading chats…</Text></View>)
+              : <Text style={s.empty}>{targets.length ? 'No chats match.' : 'No chats yet.'}</Text>
+          }
           renderItem={({ item: t }) => (
             <Pressable
               style={({ pressed }) => [s.row, pressed && { opacity: 0.75 }]}
@@ -97,4 +112,6 @@ const s = StyleSheet.create({
   rowSub: { fontSize: 12, color: 'rgba(26,46,44,0.55)', marginTop: 1 },
   chev: { fontSize: 22, color: 'rgba(26,46,44,0.3)' },
   empty: { textAlign: 'center', color: 'rgba(26,46,44,0.5)', marginTop: 40, fontWeight: '600' },
+  state: { alignItems: 'center', gap: 12, marginTop: 48 },
+  retry: { color: Colors.teal, fontWeight: '800', fontSize: 14 },
 });

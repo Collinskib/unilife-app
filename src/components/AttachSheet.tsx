@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Radius } from '@/constants/theme';
 
 export type AttachOption = {
@@ -17,6 +18,7 @@ export default function AttachSheet({ visible, onClose, options }: {
   onClose: () => void;
   options: AttachOption[];
 }) {
+  const insets = useSafeAreaInsets();
   const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -30,7 +32,8 @@ export default function AttachSheet({ visible, onClose, options }: {
 
   const backdrop = { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) };
   const sheet = {
-    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [340, 0] }) }],
+    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [520, 0] }) }],
+    paddingBottom: 16 + insets.bottom,
   };
 
   return (
@@ -69,7 +72,6 @@ const s = StyleSheet.create({
     borderTopLeftRadius: Radius.lg + 4,
     borderTopRightRadius: Radius.lg + 4,
     paddingTop: 10,
-    paddingBottom: 26,
     paddingHorizontal: 18,
   },
   handle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(26,46,44,0.2)', marginBottom: 16 },
