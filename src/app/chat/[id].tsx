@@ -11,6 +11,9 @@ import { Avatar } from '@/components/ui';
 import { showAlert } from '@/lib/alert';
 import { AudioBubble, VideoBubble, StageVideo, ViewOnceBubble, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
 import ImageEditor from '@/components/ImageEditor';
+import AttachSheet from '@/components/AttachSheet';
+import MenuSheet, { type MenuItem } from '@/components/MenuSheet';
+import ForwardPicker, { type ForwardTarget } from '@/components/ForwardPicker';
 import { Colors } from '@/constants/theme';
 
 type Msg = MediaMsg & {
@@ -69,6 +72,10 @@ export default function ChatThread() {
   const [replying, setReplying] = useState<Msg | null>(null);
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [editorOpen, setEditorOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportFor, setReportFor] = useState<Msg | null>(null);
+  const [fwdMsgs, setFwdMsgs] = useState<Msg[] | null>(null);
   const [sending, setSending] = useState(false);
   const lastId = useRef(0);
   const flat = useRef<FlatList>(null);
@@ -195,18 +202,16 @@ export default function ChatThread() {
     const m = items.find((x) => sel.has(x.id));
     if (!m) return;
     setSel(new Set());
-    showAlert(`Report ${other?.name ?? 'this user'}'s message?`, 'Tell us briefly what’s wrong.', [
-      { text: 'Cancel', style: 'cancel' },
-      ...['Spam', 'Harassment', 'Unsafe or harmful'].map((reason) => ({
-        text: reason,
-        onPress: async () => {
-          try {
-            await api.post('/reports', { reportable_type: 'message', reportable_id: m.id, reason });
-            showAlert('Report sent', 'Thanks — we’ll review it.');
-          } catch (e: any) { showAlert('Couldn’t report', e instanceof ApiError ? e.firstError() : e?.message); }
-        },
-      })),
-    ]);
+    setReportFor(m);
+  };
+
+  const report = async (reason: string) => {
+    const m = reportFor; setReportFor(null);
+    if (!m) return;
+    try {
+      await api.post('/reports', { reportable_type: 'message', reportable_id: m.id, reason });
+      showAlert('Report sent', 'Thanks — we’ll review it.');
+    } catch (e: any) { showAlert('Couldn’t report', e instanceof ApiError ? e.firstError() : e?.message); }
   };
 
   const selecting = sel.size > 0;
@@ -214,6 +219,18 @@ export default function ChatThread() {
   const canEditSel = !!selOne && selOne.sender_id === user?.id && !selOne.deleted && !!selOne.body;
   const canReplySel = !!selOne && !selOne.deleted;
   const canRepSel = !!selOne && selOne.sender_id !== user?.id;
+  const canFwdSel = items.some((m) => sel.has(m.id) && !m.deleted);
+
+  const doForward = async (t: ForwardTarget) => {
+    const msgs = fwdMsgs ?? [];
+    setFwdMsgs(null); setSel(new Set());
+    try {
+      for (const m of msgs) {
+        await api.post('/forwards', { source_type: 'message', source_id: m.id, target_type: t.type, target_id: t.id });
+      }
+      showAlert('Forwarded', `Sent to ${t.title}.`);
+    } catch (e: any) { showAlert('Couldn’t forward', e instanceof ApiError ? e.firstError() : e?.message); }
+  };
 
   const stage = (uri: string, name: string, mime: string, kind: Staged['kind']) =>
     setAtt({ uri, name, mime, kind });
@@ -260,19 +277,22 @@ export default function ChatThread() {
     try { await recorder.stop(); } catch { /* nothing staged */ }
   };
 
-  const attach = () => showAlert('Attach', '', [
-    { text: '📷  Photo', onPress: pickImage },
-    { text: '🎬  Video', onPress: pickVideo },
-    { text: '🎤  Voice note', onPress: toggleRecord },
-    { text: '📄  Document', onPress: pickDoc },
-    { text: 'Cancel', style: 'cancel' },
-  ]);
+  const attachOptions = [
+    { icon: '📷', label: 'Photo', bg: Colors.teal, onPress: pickImage },
+    { icon: '🎬', label: 'Video', bg: Colors.gold, fg: Colors.tealDeep, onPress: pickVideo },
+    { icon: '🎤', label: 'Voice note', bg: Colors.danger, onPress: toggleRecord },
+    { icon: '📄', label: 'Document', bg: Colors.tealLight, onPress: pickDoc },
+  ];
 
-  const menu = () => other && showAlert(other.name ?? 'Chat', '', [
-    { text: muted ? '🔔  Unmute' : '🔕  Mute', onPress: () => api.post(`/chat/${id}`, { do: muted ? 'unmute' : 'mute' }).then(() => setMuted(!muted)).catch(() => {}) },
-    { text: '👤  View profile', onPress: () => router.push(`/person/${other.id}`) },
+  const menuItems: MenuItem[] = other ? [
     {
-      text: '🚫  Block', style: 'destructive', onPress: () => showAlert(`Block ${other.name}?`, 'You won’t see or message each other.', [
+      icon: muted ? '🔔' : '🔕', label: muted ? 'Unmute' : 'Mute',
+      onPress: () => api.post(`/chat/${id}`, { do: muted ? 'unmute' : 'mute' }).then(() => setMuted(!muted)).catch(() => {}),
+    },
+    { icon: '👤', label: 'View profile', onPress: () => router.push(`/person/${other.id}`) },
+    {
+      icon: '🚫', label: 'Block', destructive: true,
+      onPress: () => showAlert(`Block ${other.name}?`, 'You won’t see or message each other.', [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Block', style: 'destructive', onPress: () => api.post(`/people/${other.id}/block`)
@@ -280,8 +300,7 @@ export default function ChatThread() {
         },
       ]),
     },
-    { text: 'Cancel', style: 'cancel' },
-  ]);
+  ] : [];
 
   const renderAttachment = (m: Msg) => {
     const mine = m.sender_id === user?.id;
@@ -363,6 +382,11 @@ export default function ChatThread() {
                   <Text style={s.menuDots}>✏️</Text>
                 </Pressable>
               )}
+              {canFwdSel && (
+                <Pressable onPress={() => setFwdMsgs(items.filter((m) => sel.has(m.id) && !m.deleted))} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                  <Text style={s.menuDots}>➦</Text>
+                </Pressable>
+              )}
               <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
                 <Text style={s.menuDots}>🗑</Text>
               </Pressable>
@@ -386,7 +410,7 @@ export default function ChatThread() {
                   )}
                 </View>
               </Pressable>
-              <Pressable onPress={menu} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+              <Pressable onPress={() => setMenuOpen(true)} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
                 <Text style={s.menuDots}>⋮</Text>
               </Pressable>
             </>
@@ -493,7 +517,7 @@ export default function ChatThread() {
           </View>
         ) : (
           <View style={s.composer}>
-            <Pressable onPress={attach} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }]}>
+            <Pressable onPress={() => setAttachOpen(true)} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }]}>
               <Text style={{ color: Colors.teal, fontSize: 20, marginTop: -2 }}>＋</Text>
             </Pressable>
             <TextInput
@@ -572,6 +596,25 @@ export default function ChatThread() {
           onDone={(u) => { setAtt((a) => a ? { ...a, uri: u, name: 'edited.jpg', mime: 'image/jpeg' } : a); setEditorOpen(false); }}
           onCancel={() => setEditorOpen(false)} />
       )}
+
+      <AttachSheet visible={attachOpen} onClose={() => setAttachOpen(false)} options={attachOptions} />
+
+      <MenuSheet
+        visible={menuOpen} onClose={() => setMenuOpen(false)}
+        title={other?.name ?? 'Chat'} items={menuItems}
+      />
+      <MenuSheet
+        visible={!!reportFor} onClose={() => setReportFor(null)}
+        title="Report message?" subtitle="Tell us briefly what’s wrong."
+        items={['Spam', 'Harassment', 'Unsafe or harmful'].map((reason) => ({
+          label: reason, onPress: () => report(reason),
+        }))}
+      />
+
+      <ForwardPicker
+        visible={!!fwdMsgs} onClose={() => setFwdMsgs(null)} onPick={doForward}
+        excludeConversationId={Number(id)}
+      />
     </SafeAreaView>
   );
 }

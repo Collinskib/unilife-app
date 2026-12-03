@@ -1,11 +1,12 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/lib/auth';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { Avatar, Card, Empty, Header, Segmented } from '@/components/ui';
+import MenuSheet from '@/components/MenuSheet';
+import { showAlert } from '@/lib/alert';
 import { Colors } from '@/constants/theme';
 
 export default function Chats() {
@@ -14,6 +15,7 @@ export default function Chats() {
   const [tab, setTab] = useState('Chats');
   const [d, setD] = useState<{ conversations: any[]; groups: any[] }>({ conversations: [], groups: [] });
   const [refreshing, setRefreshing] = useState(false);
+  const [delTarget, setDelTarget] = useState<{ kind: 'conversation' | 'event'; id: number; name: string } | null>(null);
 
   const load = useCallback(async () => {
     try { setD(await api.get('/conversations')); } catch {}
@@ -21,8 +23,32 @@ export default function Chats() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
+  const confirmDelete = () => {
+    const t = delTarget; setDelTarget(null);
+    if (!t) return;
+    showAlert(`Delete "${t.name}"?`, 'This removes the chat and its history for you. It will reappear if a new message arrives.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          try {
+            if (t.kind === 'conversation') await api.post(`/chat/${t.id}`, { do: 'clear' });
+            else await api.post(`/events/${t.id}/chat`, { do: 'hide' });
+            setD((old) => t.kind === 'conversation'
+              ? { ...old, conversations: old.conversations.filter((c) => c.id !== t.id) }
+              : { ...old, groups: old.groups.filter((g) => g.id !== t.id) });
+          } catch (e: any) { showAlert('Couldn’t delete', e instanceof ApiError ? e.firstError() : e?.message); }
+        },
+      },
+    ]);
+  };
+
   const convRow = ({ item: c }: { item: any }) => (
-    <Pressable onPress={() => router.push(`/chat/${c.id}`)}>
+    <Pressable
+      onPress={() => router.push(`/chat/${c.id}`)}
+      onLongPress={() => setDelTarget({ kind: 'conversation', id: c.id, name: c.other?.name ?? 'Conversation' })}
+      delayLongPress={350}
+    >
       <Card style={styles.rowCard}>
         <Avatar uri={c.other?.avatar} name={c.other?.name ?? '?'} size={50} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -44,7 +70,11 @@ export default function Chats() {
   );
 
   const groupRow = ({ item: g }: { item: any }) => (
-    <Pressable onPress={() => router.push(`/event-chat/${g.id}`)}>
+    <Pressable
+      onPress={() => router.push(`/event-chat/${g.id}`)}
+      onLongPress={() => setDelTarget({ kind: 'event', id: g.id, name: g.name })}
+      delayLongPress={350}
+    >
       <Card style={styles.rowCard}>
         <View style={styles.groupAvatar}><Text style={{ fontSize: 22 }}>🎉</Text></View>
         <View style={{ flex: 1, gap: 2 }}>
@@ -80,6 +110,12 @@ export default function Chats() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />}
         contentContainerStyle={{ padding: 16, gap: 10 }}
         ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — RSVP to an event to join its chat.'} />}
+      />
+
+      <MenuSheet
+        visible={!!delTarget} onClose={() => setDelTarget(null)}
+        title={delTarget?.name}
+        items={[{ icon: '🗑', label: 'Delete chat', destructive: true, onPress: confirmDelete }]}
       />
     </SafeAreaView>
   );

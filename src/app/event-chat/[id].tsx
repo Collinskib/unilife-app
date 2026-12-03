@@ -11,6 +11,9 @@ import { Avatar } from '@/components/ui';
 import { showAlert } from '@/lib/alert';
 import { AudioBubble, VideoBubble, StageVideo, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
 import ImageEditor from '@/components/ImageEditor';
+import AttachSheet from '@/components/AttachSheet';
+import MenuSheet from '@/components/MenuSheet';
+import ForwardPicker, { type ForwardTarget } from '@/components/ForwardPicker';
 import { Colors } from '@/constants/theme';
 
 type Msg = MediaMsg & {
@@ -46,6 +49,9 @@ export default function EventChat() {
   const [body, setBody] = useState('');
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [editorOpen, setEditorOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [reportFor, setReportFor] = useState<Msg | null>(null);
+  const [fwdMsgs, setFwdMsgs] = useState<Msg[] | null>(null);
   const [editing, setEditing] = useState<Msg | null>(null);
   const [replying, setReplying] = useState<Msg | null>(null);
   const [att, setAtt] = useState<Staged | null>(null);
@@ -170,18 +176,16 @@ export default function EventChat() {
     const m = items.find((x) => sel.has(x.id));
     if (!m) return;
     setSel(new Set());
-    showAlert(`Report ${m.sender_name ?? 'this'}'s message?`, 'Tell us briefly what’s wrong.', [
-      { text: 'Cancel', style: 'cancel' },
-      ...['Spam', 'Harassment', 'Unsafe or harmful'].map((reason) => ({
-        text: reason,
-        onPress: async () => {
-          try {
-            await api.post('/reports', { reportable_type: 'event_message', reportable_id: m.id, reason });
-            showAlert('Report sent', 'Thanks — we’ll review it.');
-          } catch (e: any) { showAlert('Couldn’t report', e instanceof ApiError ? e.firstError() : e?.message); }
-        },
-      })),
-    ]);
+    setReportFor(m);
+  };
+
+  const report = async (reason: string) => {
+    const m = reportFor; setReportFor(null);
+    if (!m) return;
+    try {
+      await api.post('/reports', { reportable_type: 'event_message', reportable_id: m.id, reason });
+      showAlert('Report sent', 'Thanks — we’ll review it.');
+    } catch (e: any) { showAlert('Couldn’t report', e instanceof ApiError ? e.firstError() : e?.message); }
   };
 
   const stage = (uri: string, name: string, mime: string, kind: Staged['kind']) =>
@@ -229,13 +233,12 @@ export default function EventChat() {
     try { await recorder.stop(); } catch { /* nothing staged */ }
   };
 
-  const attach = () => showAlert('Attach', '', [
-    { text: '📷  Photo', onPress: pickImage },
-    { text: '🎬  Video', onPress: pickVideo },
-    { text: '🎤  Voice note', onPress: toggleRecord },
-    { text: '📄  Document', onPress: pickDoc },
-    { text: 'Cancel', style: 'cancel' },
-  ]);
+  const attachOptions = [
+    { icon: '📷', label: 'Photo', bg: Colors.teal, onPress: pickImage },
+    { icon: '🎬', label: 'Video', bg: Colors.gold, fg: Colors.tealDeep, onPress: pickVideo },
+    { icon: '🎤', label: 'Voice note', bg: Colors.danger, onPress: toggleRecord },
+    { icon: '📄', label: 'Document', bg: Colors.tealLight, onPress: pickDoc },
+  ];
 
   const renderAttachment = (m: Msg) => {
     const url = mediaUrl(m.attachment);
@@ -268,6 +271,18 @@ export default function EventChat() {
   const canPinSel = isHost && !!selOne && !selOne.deleted;
   const canReplySel = !!selOne && !selOne.deleted;
   const canRepSel = !!selOne && selOne.sender_id !== user?.id;
+  const canFwdSel = items.some((m) => sel.has(m.id) && !m.deleted);
+
+  const doForward = async (t: ForwardTarget) => {
+    const msgs = fwdMsgs ?? [];
+    setFwdMsgs(null); setSel(new Set());
+    try {
+      for (const m of msgs) {
+        await api.post('/forwards', { source_type: 'event_message', source_id: m.id, target_type: t.type, target_id: t.id });
+      }
+      showAlert('Forwarded', `Sent to ${t.title}.`);
+    } catch (e: any) { showAlert('Couldn’t forward', e instanceof ApiError ? e.firstError() : e?.message); }
+  };
 
   const canSend = !!(body.trim() || att);
 
@@ -299,6 +314,7 @@ export default function EventChat() {
               {canRepSel && <Pressable onPress={repSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>⚑</Text></Pressable>}
               {canPinSel && <Pressable onPress={() => { if (selOne) { pinMsg(selOne.id, !selOne.pinned); setSel(new Set()); } }} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>📌</Text></Pressable>}
               {canEditSel && <Pressable onPress={editSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>✏️</Text></Pressable>}
+              {canFwdSel && <Pressable onPress={() => setFwdMsgs(items.filter((m) => sel.has(m.id) && !m.deleted))} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>➦</Text></Pressable>}
               <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}><Text style={s.menuDots}>🗑</Text></Pressable>
             </>
           ) : (
@@ -429,7 +445,7 @@ export default function EventChat() {
           </View>
         ) : (
           <View style={s.composer}>
-            <Pressable onPress={attach} disabled={denied} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }, denied && { opacity: 0.4 }]}>
+            <Pressable onPress={() => setAttachOpen(true)} disabled={denied} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }, denied && { opacity: 0.4 }]}>
               <Text style={{ color: Colors.teal, fontSize: 20, marginTop: -2 }}>＋</Text>
             </Pressable>
             <TextInput
@@ -497,6 +513,21 @@ export default function EventChat() {
           onDone={(u) => { setAtt((a) => a ? { ...a, uri: u, name: 'edited.jpg', mime: 'image/jpeg' } : a); setEditorOpen(false); }}
           onCancel={() => setEditorOpen(false)} />
       )}
+
+      <AttachSheet visible={attachOpen} onClose={() => setAttachOpen(false)} options={attachOptions} />
+
+      <MenuSheet
+        visible={!!reportFor} onClose={() => setReportFor(null)}
+        title="Report message?" subtitle="Tell us briefly what’s wrong."
+        items={['Spam', 'Harassment', 'Unsafe or harmful'].map((reason) => ({
+          label: reason, onPress: () => report(reason),
+        }))}
+      />
+
+      <ForwardPicker
+        visible={!!fwdMsgs} onClose={() => setFwdMsgs(null)} onPick={doForward}
+        excludeEventId={Number(id)}
+      />
     </SafeAreaView>
   );
 }
