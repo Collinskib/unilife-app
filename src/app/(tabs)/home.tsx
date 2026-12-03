@@ -19,6 +19,7 @@ export default function Home() {
   const [listings, setListings] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [msgBusy, setMsgBusy] = useState<number | null>(null);
+  const [inqBusy, setInqBusy] = useState<number | null>(null);
   const campus = useCampus();
 
   const load = useCallback(async (search = q) => {
@@ -71,6 +72,16 @@ export default function Home() {
       const r = await api.post(`/people/${p.id}/dm`);
       router.push(`/chat/${r.id}`);
     } catch {} finally { setMsgBusy(null); }
+  };
+  const inquire = async (l: any) => {
+    const sellerId = l.seller?.id;
+    if (!sellerId || sellerId === user?.id || inqBusy !== null) return;
+    setInqBusy(l.id);
+    try {
+      const r = await api.post(`/people/${sellerId}/dm`);
+      await api.post(`/chat/${r.id}`, { body: `Hi! Is "${l.title}" still available?` }).catch(() => {});
+      router.push(`/chat/${r.id}`);
+    } catch {} finally { setInqBusy(null); }
   };
   const saveListing = async (l: any) => {
     const r = await api.post(`/listings/${l.id}/save`);
@@ -137,7 +148,12 @@ export default function Home() {
         </View>
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <View style={styles.pricePill}><Text style={styles.priceText}>KSh {Number(l.price).toLocaleString()}</Text></View>
-          <Pressable onPress={() => saveListing(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            {!!l.seller?.id && l.seller.id !== user?.id && (
+              <Pressable onPress={() => inquire(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{inqBusy === l.id ? '…' : '💬'}</Text></Pressable>
+            )}
+            <Pressable onPress={() => saveListing(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+          </View>
         </View>
       </Card>
     </Pressable>

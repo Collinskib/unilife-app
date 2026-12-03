@@ -18,6 +18,8 @@ export default function ListingDetail() {
   };
   const dm = async () => {
     const r = await api.post(`/people/${l.seller.id}/dm`);
+    // Open the thread with an inquiry about this listing already sent.
+    await api.post(`/chat/${r.id}`, { body: `Hi! Is "${l.title}" still available?` }).catch(() => {});
     router.push(`/chat/${r.id}`);
   };
 
