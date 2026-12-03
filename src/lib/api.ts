@@ -66,34 +66,37 @@ export function mediaUrl(path?: string | null): string | undefined {
   return path.startsWith('http') ? path : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
-// Multipart chat upload — same auth as api.postForm but with a longer timeout
-// for photos/videos and a friendly error on failure.
+// Multipart chat upload — uses expo-file-system's uploadAsync rather than
+// fetch+FormData: it's the battle-tested RN path, handles file:// and
+// content:// URIs, and doesn't hit the fetch/FormData quirks on the New
+// Architecture that surface as "Network request failed".
 export async function apiUpload(
   path: string,
   file: { uri: string; name: string; type: string },
   fields: Record<string, any> = {},
 ): Promise<any> {
-  const fd = new FormData();
-  for (const [k, v] of Object.entries(fields)) {
-    if (v !== undefined && v !== null && v !== '') fd.append(k, String(v));
-  }
-  fd.append('attach', { uri: file.uri, name: file.name, type: file.type } as any);
   const token = await getToken();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 120000);
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api${path}`, { method: 'POST', headers, body: fd, signal: ctrl.signal });
-  } catch (e: any) {
-    if (e?.name === 'AbortError') throw new ApiError(0, { message: 'Upload timed out — check your connection.' });
-    throw new ApiError(0, { message: 'Network error — check your connection.' });
-  } finally {
-    clearTimeout(timer);
+  const parameters: Record<string, string> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined && v !== null && v !== '') parameters[k] = String(v);
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data);
+  let res;
+  try {
+    res = await FileSystem.uploadAsync(`${API_BASE}/api${path}`, file.uri, {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: 'attach',
+      mimeType: file.type,
+      parameters,
+      headers,
+    });
+  } catch (e: any) {
+    throw new ApiError(0, { message: 'Network error — check your connection.' });
+  }
+  const data = (() => { try { return JSON.parse(res.body); } catch { return {}; } })();
+  if (res.status < 200 || res.status >= 300) throw new ApiError(res.status, data);
   return data;
 }
 
