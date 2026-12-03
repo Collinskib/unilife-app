@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, Segmented } from '@/components/ui';
 import { Colors } from '@/constants/theme';
 
@@ -12,11 +13,18 @@ export default function Study() {
   const [data, setData] = useState<{ groups: any[]; questions: any[]; partners: any[] }>({ groups: [], questions: [], partners: [] });
   const [q, setQ] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const campus = useCampus();
 
   const load = async (search = q) => {
-    try { setData(await api.get(`/study${search ? `?q=${encodeURIComponent(search)}` : ''}`)); } catch {}
+    try {
+      const p = new URLSearchParams();
+      if (search) p.set('q', search);
+      p.set('scope', 'all');
+      if (campus.id !== null) p.set('university_id', String(campus.id));
+      setData(await api.get(`/study?${p.toString()}`));
+    } catch {}
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [campus.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
   const toggleJoin = async (g: any) => {
     const r = await api.post(`/study-groups/${g.id}/join`);

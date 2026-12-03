@@ -4,6 +4,7 @@ import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
 
@@ -18,16 +19,27 @@ export default function Home() {
   const [listings, setListings] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [msgBusy, setMsgBusy] = useState<number | null>(null);
+  const campus = useCampus();
 
   const load = useCallback(async (search = q) => {
     try {
-      const qs = search ? `?q=${encodeURIComponent(search)}` : '';
+      const base = new URLSearchParams();
+      if (search) base.set('q', search);
+      const withScope = () => {
+        const p = new URLSearchParams(base);
+        p.set('scope', 'all');
+        if (campus.id !== null) p.set('university_id', String(campus.id));
+        return `?${p.toString()}`;
+      };
+      const peopleQs = new URLSearchParams(base);
+      if (campus.id !== null) peopleQs.set('university_id', String(campus.id));
+      const peQs = peopleQs.toString() ? `?${peopleQs.toString()}` : '';
       const [ev, pe, li, fr] = await Promise.all([
-        api.get(`/events${qs}`), api.get(`/people${qs}`), api.get(`/listings${qs}`), api.get('/me/following'),
+        api.get(`/events${withScope()}`), api.get(`/people${peQs}`), api.get(`/listings${withScope()}`), api.get('/me/following'),
       ]);
       setEvents(ev); setPeople(pe); setListings(li); setFriends(fr);
     } catch {}
-  }, [q]);
+  }, [q, campus.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };

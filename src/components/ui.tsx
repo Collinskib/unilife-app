@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput,
-  TextInputProps, View,
+  ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text,
+  TextInput, TextInputProps, View,
 } from 'react-native';
 import { api } from '@/lib/api';
+import { setCampus, useCampus } from '@/lib/campus';
 import { Colors, Radius } from '@/constants/theme';
 
 // ---- logo ----
@@ -120,12 +121,39 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
 }
 
 // ---- header: logo + bell + avatar, university pill, segmented nav ----
+let unisCache: Promise<any[]> | null = null;
+function fetchUnis(): Promise<any[]> {
+  if (!unisCache) {
+    unisCache = api.get('/meta')
+      .then((m) => m.universities ?? [])
+      .catch(() => { unisCache = null; return []; });
+  }
+  return unisCache;
+}
+
 export function Header({ user, uni, seg, onBell }: {
-  user?: { name?: string; avatar?: string | null; university?: { name?: string } | null } | null;
+  user?: { name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
   seg?: { options: string[]; value: string; onChange: (v: string) => void };
   onBell?: () => void;
 }) {
+  const campus = useCampus();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [unis, setUnis] = useState<any[] | null>(null);
+  const [uniFilter, setUniFilter] = useState('');
+
+  const openPicker = () => {
+    setPickerOpen(true);
+    setUniFilter('');
+    if (unis === null) { fetchUnis().then(setUnis); }
+  };
+  const pick = (id: number | null, name: string) => {
+    setCampus(id, name);
+    setPickerOpen(false);
+  };
+  const filteredUnis = (unis ?? []).filter((u) =>
+    !uniFilter || u.name.toLowerCase().includes(uniFilter.trim().toLowerCase()));
+
   return (
     <View style={styles.header}>
       <View style={styles.headerRow}>
@@ -136,11 +164,53 @@ export function Header({ user, uni, seg, onBell }: {
         </Pressable>
         <Avatar uri={user?.avatar} name={user?.name} size={34} />
       </View>
-      <View style={styles.uniPill}>
-        <Text style={styles.uniPillText} numberOfLines={1}>📍 {uni || user?.university?.name || 'All universities'}</Text>
+      <Pressable style={styles.uniPill} onPress={openPicker}>
+        <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
         <Text style={styles.uniPillChevron}>▾</Text>
-      </View>
+      </Pressable>
       {seg && <Segmented {...seg} />}
+
+      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
+        <Pressable style={styles.sheetOverlay} onPress={() => setPickerOpen(false)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>Browse a campus</Text>
+            <TextInput
+              style={styles.sheetSearch}
+              placeholder="Search universities…"
+              placeholderTextColor={Colors.muted}
+              value={uniFilter}
+              onChangeText={setUniFilter}
+              autoCorrect={false}
+            />
+            <FlatList
+              data={filteredUnis}
+              keyExtractor={(u) => String(u.id)}
+              style={{ maxHeight: 380 }}
+              keyboardShouldPersistTaps="handled"
+              ListHeaderComponent={
+                <Pressable style={styles.uniRow} onPress={() => pick(null, 'All universities')}>
+                  <Text style={styles.uniRowText}>All universities</Text>
+                  {campus.id === null && <Text style={styles.uniRowCheck}>✓</Text>}
+                </Pressable>
+              }
+              renderItem={({ item: u }) => (
+                <Pressable style={styles.uniRow} onPress={() => pick(u.id, u.name)}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.uniRowText}>{u.name}</Text>
+                    {user?.university_id === u.id && <Text style={styles.uniRowYours}>your campus</Text>}
+                  </View>
+                  {campus.id === u.id && <Text style={styles.uniRowCheck}>✓</Text>}
+                </Pressable>
+              )}
+              ListEmptyComponent={
+                <Text style={{ color: Colors.muted, textAlign: 'center', paddingVertical: 24 }}>
+                  {unis === null ? 'Loading…' : 'No universities match.'}
+                </Text>
+              }
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -225,4 +295,23 @@ const styles = StyleSheet.create({
   },
   uniPillText: { color: Colors.cream, fontSize: 13, fontWeight: '600', flex: 1 },
   uniPillChevron: { color: Colors.gold, fontSize: 14, fontWeight: '800' },
+  sheetOverlay: {
+    flex: 1, backgroundColor: 'rgba(11,61,58,0.6)', justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: Colors.cream, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg,
+    padding: 20, paddingBottom: 34, gap: 12,
+  },
+  sheetTitle: { color: Colors.ink, fontSize: 18, fontWeight: '800' },
+  sheetSearch: {
+    backgroundColor: Colors.white, borderRadius: Radius.md, paddingHorizontal: 14,
+    paddingVertical: 11, fontSize: 15, color: Colors.ink, borderWidth: 1, borderColor: Colors.line,
+  },
+  uniRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingVertical: 13, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: Colors.line,
+  },
+  uniRowText: { color: Colors.ink, fontSize: 15, fontWeight: '700' },
+  uniRowYours: { color: Colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 1 },
+  uniRowCheck: { color: Colors.teal, fontSize: 16, fontWeight: '800' },
 });
