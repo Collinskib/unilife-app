@@ -1,0 +1,116 @@
+name: Android AAB (Play Store)
+
+# Production release bundle for Google Play. Manual trigger only — builds a
+# signed, minified AAB (R8 + resource shrinking) on demand.
+#
+# Differences vs the APK workflow:
+#   - outputs .aab via `bundleRelease` (Play requirement)
+#   - channel switched to "production" so the Play build does NOT pull OTA
+#     updates published to the "preview" branch
+#   - android.versionCode auto-set from the run number so every upload has a
+#     unique, increasing versionCode (Play rejects duplicates)
+#
+# IMPORTANT: production OTA updates must be published with the same channel
+# override (app.json preview->production) so fingerprints match this runtime.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/emulator \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/lib/jvm/temurin-*-jre* 2>/dev/null || true
+          sudo apt-get clean
+          df -h /
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Point channel at production + bump versionCode
+        run: |
+          node -e "
+            const fs = require('fs');
+            const a = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            a.expo.updates.requestHeaders['expo-channel-name'] = 'production';
+            a.expo.android = a.expo.android || {};
+            a.expo.android.versionCode = ${GITHUB_RUN_NUMBER};
+            fs.writeFileSync('app.json', JSON.stringify(a, null, 2) + '\n');
+          "
+          grep -n "expo-channel-name\|versionCode" app.json
+
+      - name: Expo prebuild (generate android/)
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Restore upload keystore
+        run: echo "${{ secrets.UNILIFE_KEYSTORE_BASE64 }}" | base64 -d > android/app/unilife-upload.jks
+
+      - name: Inject release signing + shrinking config
+        working-directory: android
+        run: |
+          python3 - <<'EOF'
+          p = 'app/build.gradle'
+          s = open(p).read()
+          anchor = "        }\n    }\n    buildTypes {"
+          release_cfg = (
+              "        }\n"
+              "        release {\n"
+              "            storeFile file('unilife-upload.jks')\n"
+              "            storePassword System.getenv('UNILIFE_STORE_PASSWORD')\n"
+              "            keyAlias System.getenv('UNILIFE_KEY_ALIAS')\n"
+              "            keyPassword System.getenv('UNILIFE_KEY_PASSWORD')\n"
+              "        }\n"
+              "    }\n"
+              "    buildTypes {"
+          )
+          assert anchor in s, 'signingConfigs anchor not found'
+          s = s.replace(anchor, release_cfg, 1)
+          rel = s.index('release {', s.index('buildTypes {'))
+          dbg = s.index('signingConfig signingConfigs.debug', rel)
+          s = s[:dbg] + 'signingConfig signingConfigs.release' + s[dbg + len('signingConfig signingConfigs.debug'):]
+          open(p, 'w').write(s)
+          print('patched build.gradle')
+          EOF
+          grep -n "signingConfigs.release\|unilife-upload" app/build.gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: bundleRelease (minified + shrunk)
+        working-directory: android
+        env:
+          UNILIFE_STORE_PASSWORD: ${{ secrets.UNILIFE_STORE_PASSWORD }}
+          UNILIFE_KEY_ALIAS: ${{ secrets.UNILIFE_KEY_ALIAS }}
+          UNILIFE_KEY_PASSWORD: ${{ secrets.UNILIFE_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --no-daemon -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: unilife-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 90
