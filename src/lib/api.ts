@@ -92,7 +92,7 @@ export async function apiUpload(
       parameters,
       headers,
     });
-  } catch (e: any) {
+  } catch {
     throw new ApiError(0, { message: 'Network error — check your connection.' });
   }
   const data = (() => { try { return JSON.parse(res.body); } catch { return {}; } })();
