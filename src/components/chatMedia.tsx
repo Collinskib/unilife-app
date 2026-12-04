@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Image, Linking, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useEventListener } from 'expo';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { fetchViewOnce } from '../lib/api';
+import { api, fetchViewOnce } from '../lib/api';
 import { showAlert } from '../lib/alert';
 import { Colors } from '../constants/theme';
 
@@ -123,6 +123,56 @@ export function StageVideo({ att, onTrim }: { att: Staged; onTrim: (s: number, e
     </View>
   );
 }
+
+// First http(s) URL in a message body, trailing punctuation stripped.
+export function firstUrl(text?: string | null): string | null {
+  const m = (text ?? '').match(/https?:\/\/[^\s)\]>"']+/i);
+  return m ? m[0].replace(/[.,;:!?)\]}>"']+$/, '') : null;
+}
+
+type LinkMeta = { url?: string; title: string; description?: string | null; image?: string | null; site?: string | null };
+const linkCache = new Map<string, LinkMeta | null>();
+
+// WhatsApp-style link preview card: fetches OG metadata once per URL via the
+// backend proxy, renders title/description/thumb, tap opens the link.
+export function LinkPreview({ url, mine }: { url: string; mine: boolean }) {
+  const [meta, setMeta] = useState<LinkMeta | null | undefined>(() => linkCache.get(url));
+  useEffect(() => {
+    if (linkCache.has(url)) return;
+    let live = true;
+    api.get(`/link-preview?url=${encodeURIComponent(url)}`)
+      .then((d) => { linkCache.set(url, d?.title ? d : null); if (live) setMeta(d?.title ? d : null); })
+      .catch(() => { linkCache.set(url, null); if (live) setMeta(null); });
+    return () => { live = false; };
+  }, [url]);
+  if (!meta) return null;
+  const fg = mine ? '#fff' : Colors.ink;
+  const sub = mine ? 'rgba(255,255,255,.75)' : Colors.muted;
+  return (
+    <Pressable onPress={() => Linking.openURL(meta.url ?? url).catch(() => {})}
+      style={[lp.card, mine ? lp.cardMine : lp.cardTheirs]}>
+      {meta.image ? <Image source={{ uri: meta.image }} style={lp.img} resizeMode="cover" /> : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={[lp.title, { color: fg }]}>{meta.title}</Text>
+        {!!meta.description && <Text numberOfLines={2} style={[lp.desc, { color: sub }]}>{meta.description}</Text>}
+        <Text numberOfLines={1} style={[lp.site, { color: sub }]}>{meta.site ?? url.replace(/^https?:\/\//, '')}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+const lp = StyleSheet.create({
+  card: {
+    flexDirection: 'row', gap: 8, borderRadius: 10, overflow: 'hidden',
+    marginTop: 5, marginBottom: 2, borderWidth: 1,
+  },
+  cardMine: { backgroundColor: 'rgba(0,0,0,.18)', borderColor: 'rgba(0,0,0,.12)' },
+  cardTheirs: { backgroundColor: 'rgba(26,46,44,0.05)', borderColor: 'rgba(26,46,44,0.10)' },
+  img: { width: 64, height: 64, backgroundColor: 'rgba(26,46,44,0.08)' },
+  title: { fontSize: 13.5, fontWeight: '700' },
+  desc: { fontSize: 12, lineHeight: 16, marginTop: 1 },
+  site: { fontSize: 11, marginTop: 3, textTransform: 'lowercase' },
+});
 
 // View-once chip: tap → stream once via the gated route → show inline.
 export function ViewOnceBubble({ m, opened, onOpened }: {

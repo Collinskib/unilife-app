@@ -9,17 +9,23 @@ import { useAuth } from '@/lib/auth';
 import { api, apiUpload, mediaUrl, ApiError } from '@/lib/api';
 import { Avatar } from '@/components/ui';
 import { showAlert } from '@/lib/alert';
-import { AudioBubble, VideoBubble, StageVideo, ViewOnceBubble, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
+import { AudioBubble, VideoBubble, StageVideo, ViewOnceBubble, LinkPreview, firstUrl, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
 import ImageEditor from '@/components/ImageEditor';
 import AttachSheet from '@/components/AttachSheet';
 import MenuSheet, { type MenuItem } from '@/components/MenuSheet';
 import ForwardPicker, { type ForwardTarget } from '@/components/ForwardPicker';
 import { Colors } from '@/constants/theme';
 
+type PendingPayload = {
+  body: string; att?: Staged | null; once: boolean; reply?: number | null;
+};
+
 type Msg = MediaMsg & {
   id: number; sender_id: number;
   body: string; time: string; at?: string;
-  status?: 'sent' | 'delivered' | 'read';
+  status?: 'sending' | 'failed' | 'sent' | 'delivered' | 'read';
+  localUri?: string;
+  pending?: PendingPayload;
   edited?: boolean; deleted?: boolean;
   reply?: { id: number; mine: boolean; name: string; body: string; kind?: string | null; deleted?: boolean } | null;
 };
@@ -76,7 +82,6 @@ export default function ChatThread() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportFor, setReportFor] = useState<Msg | null>(null);
   const [fwdMsgs, setFwdMsgs] = useState<Msg[] | null>(null);
-  const [sending, setSending] = useState(false);
   const lastId = useRef(0);
   const flat = useRef<FlatList>(null);
   const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -138,25 +143,53 @@ export default function ChatThread() {
       } catch (e: any) { showAlert('Couldn’t edit', e instanceof ApiError ? e.firstError() : e?.message); setEditing(editing); setBody(b); }
       return;
     }
-    if ((!b && !att) || sending) return;
-    setSending(true); setBody('');
+    if ((!b && !att)) return;
+    setBody('');
     const a = att; setAtt(null); const vo = once; setOnce(false);
     const rep = replying; setReplying(null);
+    /* eslint-disable react-hooks/purity -- event handler, not render */
+    const temp: Msg = {
+      id: -Date.now(), sender_id: user?.id ?? 0, body: b,
+      time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      at: new Date().toISOString(), status: 'sending',
+      attachment_kind: a?.kind ?? null, attachment_name: a?.name ?? null,
+      view_once: vo, localUri: a?.uri,
+      pending: { body: b, att: a, once: vo, reply: rep?.id ?? null },
+    };
+    /* eslint-enable react-hooks/purity */
+    setItems((old) => [...old, temp]);
+    void deliver(temp);
+  };
+
+  const deliver = async (m: Msg) => {
+    const p = m.pending;
+    if (!p) return;
+    const mark = (patch: Partial<Msg>) =>
+      setItems((old) => old.map((x) => (x.id === m.id ? { ...x, ...patch } : x)));
+    mark({ status: 'sending' });
     try {
-      const fields: Record<string, any> = { body: b, view_once: vo ? 1 : 0 };
-      if (a?.kind === 'video' && a.trimEnd) { fields.trim_start = a.trimStart ?? 0; fields.trim_end = a.trimEnd; }
-      if (rep) fields.reply_to = rep.id;
-      const d = a
-        ? await apiUpload(`/chat/${id}`, { uri: a.uri, name: a.name, type: a.mime }, fields)
+      const fields: Record<string, any> = { body: p.body, view_once: p.once ? 1 : 0 };
+      if (p.att?.kind === 'video' && p.att.trimEnd) { fields.trim_start = p.att.trimStart ?? 0; fields.trim_end = p.att.trimEnd; }
+      if (p.att) fields.kind = p.att.kind;
+      if (p.reply) fields.reply_to = p.reply;
+      const d = p.att
+        ? await apiUpload(`/chat/${id}`, { uri: p.att.uri, name: p.att.name, type: p.att.mime }, fields)
         : await api.post(`/chat/${id}`, fields);
       if (d.message) {
         lastId.current = Math.max(lastId.current, d.message.id);
-        setItems((old) => (old.some((m) => m.id === d.message.id) ? old : [...old, d.message as Msg]));
+        setItems((old) => {
+          // Drop the temp bubble; if a poll already fetched the real message,
+          // collapse to a single copy.
+          const rest = old.filter((x) => x.id !== m.id && x.id !== d.message.id);
+          return [...rest, d.message as Msg];
+        });
+      } else {
+        mark({ status: 'failed' });
       }
     } catch (e: any) {
+      mark({ status: 'failed' });
       showAlert('Couldn’t send', e instanceof ApiError ? e.firstError() : e?.message);
-      setBody(b); setAtt(a); setOnce(vo);
-    } finally { setSending(false); }
+    }
   };
 
   const toggleSel = (m: Msg) => setSel((old) => {
@@ -241,6 +274,13 @@ export default function ChatThread() {
     if (!r.canceled && a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
   };
 
+  // System camera — has a built-in flip button for front/back.
+  const pickCamera = async () => {
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
+    const a = r.assets?.[0];
+    if (!r.canceled && a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
+  };
+
   const pickVideo = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], videoMaxDuration: 120 });
     const a = r.assets?.[0];
@@ -278,7 +318,8 @@ export default function ChatThread() {
   };
 
   const attachOptions = [
-    { icon: '📷', label: 'Photo', bg: Colors.teal, onPress: pickImage },
+    { icon: '📷', label: 'Camera', bg: Colors.teal, onPress: pickCamera },
+    { icon: '🖼', label: 'Photo', bg: Colors.tealLight, onPress: pickImage },
     { icon: '🎬', label: 'Video', bg: Colors.gold, fg: Colors.tealDeep, onPress: pickVideo },
     { icon: '🎤', label: 'Voice note', bg: Colors.danger, onPress: toggleRecord },
     { icon: '📄', label: 'Document', bg: Colors.tealLight, onPress: pickDoc },
@@ -304,6 +345,24 @@ export default function ChatThread() {
 
   const renderAttachment = (m: Msg) => {
     const mine = m.sender_id === user?.id;
+    // Optimistic bubble: preview the staged file locally until the server copy lands.
+    if (m.localUri && !m.attachment) {
+      if (m.attachment_kind === 'video') return <VideoBubble uri={m.localUri} trimStart={m.trim_start} trimEnd={m.trim_end} />;
+      if (m.attachment_kind === 'audio') return <AudioBubble uri={m.localUri} mine={mine} seed={m.id} />;
+      if (m.attachment_kind === 'image') return (
+        <Pressable onPress={() => setViewer(m.localUri!)}>
+          <Image source={{ uri: m.localUri }} style={s.attImg} />
+        </Pressable>
+      );
+      return (
+        <View style={b.fileRow}>
+          <Text style={{ fontSize: 17 }}>📄</Text>
+          <Text numberOfLines={1} style={[b.fileName, mine ? { color: '#fff' } : { color: Colors.ink }]}>
+            {m.attachment_name || 'attachment'}
+          </Text>
+        </View>
+      );
+    }
     if (m.view_once && m.attachment) {
       const uri = voUris[m.id];
       const opened = !!uri || !!m.consumed_at;
@@ -435,8 +494,11 @@ export default function ChatThread() {
             return (
               <View style={[s.row, mine && { justifyContent: 'flex-end' }, r.last ? { marginBottom: 8 } : { marginBottom: 2 }, sel.has(m.id) && s.rowSel]}>
                 <Pressable
-                  onLongPress={() => { if (!selecting) setSel(new Set([m.id])); }}
-                  onPress={() => { if (selecting) toggleSel(m); }}
+                  onLongPress={() => { if (!selecting && m.status !== 'sending' && m.status !== 'failed') setSel(new Set([m.id])); }}
+                  onPress={() => {
+                    if (selecting) toggleSel(m);
+                    else if (m.status === 'failed' && m.pending) void deliver(m);
+                  }}
                   delayLongPress={350}>
                   <View style={[s.bubble, mine ? s.mine : s.theirs, r.last && (mine ? s.mineTail : s.theirsTail), m.deleted && s.bubbleDel]}>
                     {m.deleted ? (
@@ -458,14 +520,17 @@ export default function ChatThread() {
                         )}
                         {renderAttachment(m)}
                         {m.body ? <Text style={mine ? s.mineTxt : s.theirTxt}>{m.body}</Text> : null}
+                        {(() => { const u = firstUrl(m.body); return u ? <LinkPreview url={u} mine={mine} /> : null; })()}
                       </>
                     )}
                     <Text style={[s.time, mine ? s.timeMine : s.timeTheirs]}>
                       {m.time}{m.edited ? ' · edited' : ''}
                       {mine && !m.deleted && (
-                        <Text style={m.status === 'read' ? s.tickRead : undefined}>
-                          {'  '}{m.status === 'sent' ? '✓' : '✓✓'}
-                        </Text>
+                        m.status === 'sending' ? <Text style={s.tickDim}>  ⏱</Text>
+                          : m.status === 'failed' ? <Text style={s.tickFail}>  ⚠ tap to retry</Text>
+                            : <Text style={m.status === 'read' ? s.tickRead : undefined}>
+                                {'  '}{m.status === 'sent' ? '✓' : '✓✓'}
+                              </Text>
                       )}
                     </Text>
                   </View>
@@ -532,7 +597,7 @@ export default function ChatThread() {
               placeholder="Message…" placeholderTextColor={Colors.muted} multiline
               onSubmitEditing={send} returnKeyType="send" blurOnSubmit />
             {canSend ? (
-              <Pressable onPress={send} disabled={sending} hitSlop={8} style={({ pressed }) => [s.round, pressed && { opacity: 0.8 }]}>
+              <Pressable onPress={send} hitSlop={8} style={({ pressed }) => [s.round, pressed && { opacity: 0.8 }]}>
                 <Text style={{ color: '#fff', fontSize: 17, fontWeight: '700', marginTop: -1 }}>↑</Text>
               </Pressable>
             ) : (
@@ -653,6 +718,8 @@ const s = StyleSheet.create({
   time: { fontSize: 10, marginTop: 2, alignSelf: 'flex-end', marginLeft: 30 },
   timeMine: { color: 'rgba(8,48,46,0.55)' },
   tickRead: { color: '#0f7bb8' },
+  tickDim: { color: 'rgba(8,48,46,0.55)' },
+  tickFail: { color: '#c03221', fontWeight: '700' },
   timeTheirs: { color: 'rgba(26,46,44,0.45)' },
   attImg: { width: 210, height: 210, borderRadius: 12, marginBottom: 4, backgroundColor: 'rgba(26,46,44,0.08)' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingBottom: 60 },

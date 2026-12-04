@@ -31,6 +31,8 @@ function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min
 function Corner({ pos, onStart, onMove }: { pos: Pt; onStart: () => void; onMove: (dx: number, dy: number) => void }) {
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
     onPanResponderGrant: onStart,
     onPanResponderMove: (_e, g) => onMove(g.dx, g.dy),
   });
@@ -59,16 +61,17 @@ function EditorInner({ uri, onDone, onCancel }: {
   const [stageW, setStageW] = useState(360);
   const [crop, setCrop] = useState<Rect | null>(null);
   const cropStart = useRef<Rect | null>(null);
+  const [measured, setMeasured] = useState(false);
+
+  React.useEffect(() => {
+    if (measured) return;
+    Image.getSize(uri, (w, h) => { setNat({ w, h }); setMeasured(true); }, () => setMeasured(true));
+  }, [uri, measured]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [live, setLive] = useState<Pt[]>([]);
   const [color, setColor] = useState(HL_COLORS[0]);
   const [busy, setBusy] = useState(false);
   const stage = useRef<any>(null);
-  const [measured, setMeasured] = useState(false);
-
-  if (!measured) {
-    Image.getSize(uri, (w, h) => { setNat({ w, h }); setMeasured(true); }, () => setMeasured(true));
-  }
 
   // Displayed image rect inside the stage (resizeMode=contain letterbox math)
   const scale = Math.min(stageW / nat.w, STAGE_H / nat.h);
@@ -99,6 +102,21 @@ function EditorInner({ uri, onDone, onCancel }: {
       return { x, y, w, h };
     });
   };
+
+  // Drag the whole crop frame to reposition it (fresh responder per render so
+  // closures always see the latest crop rect).
+  // eslint-disable-next-line react-hooks/refs -- gesture callbacks, not render
+  const framePan = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => { cropStart.current = crop; },
+    onPanResponderMove: (_e, g) => {
+      const st = cropStart.current; if (!st) return;
+      const nx = clamp(st.x + g.dx, disp.x, disp.x + disp.w - st.w);
+      const ny = clamp(st.y + g.dy, disp.y, disp.y + disp.h - st.h);
+      setCrop({ ...st, x: nx, y: ny });
+    },
+  });
 
   const applyCrop = async () => {
     if (!crop) return;
@@ -195,7 +213,7 @@ function EditorInner({ uri, onDone, onCancel }: {
             <View style={[s.dim, { top: crop.y + crop.h, left: 0, right: 0, bottom: 0 }]} />
             <View style={[s.dim, { top: crop.y, left: 0, width: crop.x, height: crop.h }]} />
             <View style={[s.dim, { top: crop.y, left: crop.x + crop.w, right: 0, height: crop.h }]} />
-            <View style={[s.frame, { left: crop.x, top: crop.y, width: crop.w, height: crop.h }]} />
+            <View {...framePan.panHandlers} style={[s.frame, { left: crop.x, top: crop.y, width: crop.w, height: crop.h }]} />
             {[
               { x: crop.x, y: crop.y }, { x: crop.x + crop.w, y: crop.y },
               { x: crop.x, y: crop.y + crop.h }, { x: crop.x + crop.w, y: crop.y + crop.h },
