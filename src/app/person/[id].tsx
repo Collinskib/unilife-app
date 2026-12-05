@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { Avatar, Button, Card } from '@/components/ui';
+import SocialSection from '@/components/SocialSection';
 import { Colors } from '@/constants/theme';
 
 export default function Person() {
@@ -76,6 +77,7 @@ export default function Person() {
             ))}
           </View>
         )}
+        <SocialSection person={p} me={me} />
       </ScrollView>
     </SafeAreaView>
   );

@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { Avatar, Button, Card, Header, Input, VerifyBanner } from '@/components/ui';
 import ImageEditor from '@/components/ImageEditor';
+import SocialSection from '@/components/SocialSection';
 import { Colors, Radius } from '@/constants/theme';
 
 function MiniPicker({ label, value, placeholder, options, onPick }: any) {
@@ -44,8 +45,12 @@ export default function Profile() {
   const [refreshing, setRefreshing] = useState(false);
   const [photo, setPhoto] = useState<{ uri: string; b64?: string } | null>(null);
   const [editingPhoto, setEditingPhoto] = useState<string | null>(null);
+  const [person, setPerson] = useState<any>(null);
 
   useEffect(() => { api.get('/meta').then(setMeta).catch(() => {}); }, []);
+  useEffect(() => {
+    if (user?.id) api.get(`/people/${user.id}`).then(setPerson).catch(() => {});
+  }, [user?.id]);
   useEffect(() => {
     if (user) setF({
       name: user.name ?? '', username: user.username ?? '', course: user.course ?? '',
@@ -145,6 +150,8 @@ export default function Profile() {
         ) : (
           <Button title="Edit profile" onPress={() => setEditing(true)} />
         )}
+
+        {!!person && <SocialSection person={person} me={user} />}
 
         <Button title="Log out" kind="ghost" onPress={logout} />
       </ScrollView>
