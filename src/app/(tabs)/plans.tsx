@@ -67,7 +67,7 @@ export default function Plans() {
           ))}
         </Section>
         {!d.going.length && !d.saved_events.length && !d.my_events.length && !d.study_groups.length && !d.saved_listings.length &&
-          <Empty text="Nothing planned yet — RSVP to an event or save a listing." />}
+          <Empty text="Nothing planned yet — join an event or save a listing." />}
       </ScrollView>
     </SafeAreaView>
   );

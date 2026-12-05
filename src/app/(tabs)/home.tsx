@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
+import { StoryViewerModal } from '@/components/StoryViewer';
 import { Colors, Radius } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -33,6 +34,8 @@ export default function Home() {
   const [people, setPeople] = useState<any[]>([]);
   const [friends, setFriends] = useState<any[]>([]);
   const [listings, setListings] = useState<any[]>([]);
+  const [stories, setStories] = useState<any[]>([]);
+  const [storyIdx, setStoryIdx] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [msgBusy, setMsgBusy] = useState<number | null>(null);
   const [inqBusy, setInqBusy] = useState<number | null>(null);
@@ -61,11 +64,11 @@ export default function Home() {
       const [evC, liC] = await Promise.all([cacheRead<any[]>(evPath), cacheRead<any[]>(liPath)]);
       if (evC) setEvents(evC.data ?? []);
       if (liC) setListings(liC.data ?? []);
-      const [ev, pe, li, fr] = await Promise.all([
-        api.get(evPath), api.get(`/people${peQs}`), api.get(liPath), api.get('/me/following'),
+      const [ev, pe, li, fr, st] = await Promise.all([
+        api.get(evPath), api.get(`/people${peQs}`), api.get(liPath), api.get('/me/following'), api.get('/stories'),
       ]);
       cacheWrite(evPath, ev); cacheWrite(liPath, li);
-      setEvents(ev); setPeople(pe); setListings(li); setFriends(fr);
+      setEvents(ev); setPeople(pe); setListings(li); setFriends(fr); setStories(st ?? []);
     } catch {}
   }, [q, campus.id, sellType]);
 
@@ -217,6 +220,20 @@ export default function Home() {
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
             <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
+            {stories.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 4 }}>
+                {stories.map((s, i) => (
+                  <Pressable key={s.id} onPress={() => setStoryIdx(i)} style={styles.storyCell}>
+                    <View style={styles.storyRing}>
+                      {s.media_type === 'image'
+                        ? <Image source={{ uri: s.media }} style={styles.storyThumb} />
+                        : <><Avatar uri={s.user?.avatar} name={s.user?.name ?? '?'} size={52} /><Text style={styles.storyPlay}>▶</Text></>}
+                    </View>
+                    <Text style={styles.storyName} numberOfLines={1}>{s.is_mine ? 'You' : (s.user?.name ?? '').split(' ')[0]}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
             {searchBar}
             {tab === 'Sell' && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
@@ -283,6 +300,14 @@ export default function Home() {
         }
         ListEmptyComponent={<Empty text={`No ${tab.toLowerCase()} here yet${tab === 'Events' ? ' — create the first one!' : '.'}`} />}
       />
+      {storyIdx !== null && (
+        <StoryViewerModal
+          stories={stories} index={storyIdx}
+          onClose={() => setStoryIdx(null)} onNav={setStoryIdx}
+          onDeleted={(id) => setStories(ss => ss.filter(x => x.id !== id))}
+          onViewed={(id, n) => setStories(ss => ss.map(x => x.id === id ? { ...x, views_count: n, viewed: true } : x))}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -310,6 +335,11 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
   pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5 },
+  storyCell: { alignItems: 'center', gap: 4, width: 64 },
+  storyRing: { width: 60, height: 60, borderRadius: 30, borderWidth: 2.5, borderColor: Colors.gold, padding: 3, backgroundColor: Colors.cream, overflow: 'hidden' },
+  storyThumb: { width: '100%', height: '100%', borderRadius: 27 },
+  storyPlay: { position: 'absolute', color: '#fff', fontSize: 14, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
+  storyName: { fontSize: 11, fontWeight: '700', color: Colors.cream },
   friendsLabel: { color: Colors.gold, fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
   friendChip: { alignItems: 'center', gap: 4, width: 104 },
   friendName: { fontSize: 12, fontWeight: '700', color: Colors.cream, textAlign: 'center' },

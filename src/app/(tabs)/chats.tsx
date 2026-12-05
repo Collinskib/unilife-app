@@ -109,7 +109,7 @@ export default function Chats() {
         renderItem={tab === 'Chats' ? convRow : groupRow}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />}
         contentContainerStyle={{ padding: 16, gap: 10 }}
-        ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — RSVP to an event to join its chat.'} />}
+        ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — join an event to open its chat.'} />}
       />
 
       <MenuSheet

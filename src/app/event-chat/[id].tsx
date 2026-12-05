@@ -409,7 +409,7 @@ export default function EventChat() {
             setTimeout(() => flat.current?.scrollToIndex({ index, viewPosition: 0.5 }), 100);
           }}
           ListEmptyComponent={
-            <Text style={s.empty}>{denied ? 'Only the host and people going can read this chat — RSVP first.' : 'No messages yet — say hi!'}</Text>
+            <Text style={s.empty}>{denied ? 'Only the host and people going can read this chat — join the event first.' : 'No messages yet — say hi!'}</Text>
           }
           renderItem={({ item: r }) => {
             if ('sep' in r) return <View style={s.dayWrap}><Text style={s.day}>{r.sep}</Text></View>;
@@ -513,7 +513,7 @@ export default function EventChat() {
             </Pressable>
             <TextInput
               style={s.input} value={body} onChangeText={setBody}
-              placeholder={denied ? 'RSVP to join the chat' : 'Message the group…'} placeholderTextColor={Colors.muted} multiline
+              placeholder={denied ? 'Join the event to chat' : 'Message the group…'} placeholderTextColor={Colors.muted} multiline
               editable={!denied}
               onSubmitEditing={send} returnKeyType="send" blurOnSubmit />
             {canSend && !denied ? (
