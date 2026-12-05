@@ -16,6 +16,7 @@ jobs:
       - name: Download latest AAB artifact
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           RUN_ID=$(gh run list --workflow=android-aab.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId')
           echo "using run $RUN_ID"
