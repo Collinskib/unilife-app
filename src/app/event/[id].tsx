@@ -1,9 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { useCachedResource } from '@/lib/cache';
 import { Button, Card } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
 
@@ -11,18 +12,17 @@ export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const router = useRouter();
-  const [e, setE] = useState<any>(null);
-
-  const load = () => api.get(`/events/${id}`).then(setE).catch(() => {});
-  useEffect(() => { load(); }, [id]);
+  const res = useCachedResource<any>(`/events/${id}`);
+  const e = res.data;
+  const setE = res.setData;
 
   const rsvp = async (type: string) => {
     const r = await api.post(`/events/${id}/rsvp`, { type });
-    setE((p: any) => ({ ...p, status: r.status, attendees_count: r.attendees }));
+    setE((p: any) => (p ? { ...p, status: r.status, attendees_count: r.attendees } : p));
   };
   const save = async () => {
     const r = await api.post(`/events/${id}/save`);
-    setE((p: any) => ({ ...p, status: r.status }));
+    setE((p: any) => (p ? { ...p, status: r.status } : p));
   };
 
   if (!e) {
@@ -32,7 +32,8 @@ export default function EventDetail() {
           <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
           <Text style={styles.headTitle}>Event</Text>
         </View>
-        <Text style={styles.loading}>Loading event…</Text>
+        <Text style={styles.loading}>{res.gone ? 'This event is no longer available.' : 'Loading event…'}</Text>
+        {res.gone && <Button title="Go back" kind="cream" onPress={() => router.back()} />}
       </SafeAreaView>
     );
   }
@@ -43,6 +44,11 @@ export default function EventDetail() {
         <Text style={styles.headTitle} numberOfLines={1}>Event</Text>
         <Pressable onPress={save} hitSlop={8}><Text style={{ fontSize: 20 }}>{e.status === 'saved' ? '🔖' : '🏷️'}</Text></Pressable>
       </View>
+      {res.deletedRemote && (
+        <View style={{ backgroundColor: '#b45309', paddingHorizontal: 14, paddingVertical: 8 }}>
+          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>This event may have been removed — showing a saved copy.</Text>
+        </View>
+      )}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <Card style={{ padding: 0, overflow: 'hidden' }}>
           {e.cover

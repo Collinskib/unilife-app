@@ -4,6 +4,7 @@ import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
@@ -54,14 +55,22 @@ export default function Home() {
       listQs.set('type', sellType);
       if (campus.id !== null) listQs.set('university_id', String(campus.id));
       const liQs = `?${listQs.toString()}`;
+      const evPath = `/events${withScope()}`;
+      const liPath = `/listings${liQs}`;
+      // Stale-while-revalidate: paint cached lists instantly, then refresh.
+      const [evC, liC] = await Promise.all([cacheRead<any[]>(evPath), cacheRead<any[]>(liPath)]);
+      if (evC) setEvents(evC.data ?? []);
+      if (liC) setListings(liC.data ?? []);
       const [ev, pe, li, fr] = await Promise.all([
-        api.get(`/events${withScope()}`), api.get(`/people${peQs}`), api.get(`/listings${liQs}`), api.get('/me/following'),
+        api.get(evPath), api.get(`/people${peQs}`), api.get(liPath), api.get('/me/following'),
       ]);
+      cacheWrite(evPath, ev); cacheWrite(liPath, li);
       setEvents(ev); setPeople(pe); setListings(li); setFriends(fr);
     } catch {}
   }, [q, campus.id, sellType]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  React.useEffect(() => { cachePrune(); }, []);
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
   const rsvp = async (ev: any, type: string) => {

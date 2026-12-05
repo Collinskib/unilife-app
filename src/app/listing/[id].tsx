@@ -1,20 +1,22 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
+import { useCachedResource } from '@/lib/cache';
 import { Avatar, Button, Card } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
 
 export default function ListingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [l, setL] = useState<any>(null);
+  const res = useCachedResource<any>(`/listings/${id}`);
+  const l = res.data;
+  const setL = res.setData;
 
-  useEffect(() => { api.get(`/listings/${id}`).then(setL).catch(() => {}); }, [id]);
   const save = async () => {
     const r = await api.post(`/listings/${id}/save`);
-    setL((p: any) => ({ ...p, saved: r.saved }));
+    setL((p: any) => (p ? { ...p, saved: r.saved } : p));
   };
   const dm = async () => {
     const r = await api.post(`/people/${l.seller.id}/dm`);
@@ -23,7 +25,18 @@ export default function ListingDetail() {
     router.push(`/chat/${r.id}`);
   };
 
-  if (!l) return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} />;
+  if (!l) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <View style={styles.head}>
+          <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
+          <Text style={styles.headTitle}>Listing</Text>
+        </View>
+        <Text style={styles.loading}>{res.gone ? 'This listing is no longer available.' : 'Loading…'}</Text>
+        {res.gone && <Button title="Go back" kind="cream" onPress={() => router.back()} />}
+      </SafeAreaView>
+    );
+  }
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.head}>
@@ -31,6 +44,11 @@ export default function ListingDetail() {
         <Text style={styles.headTitle} numberOfLines={1}>Listing</Text>
         <Pressable onPress={save} hitSlop={8}><Text style={{ fontSize: 20 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
       </View>
+      {res.deletedRemote && (
+        <View style={{ backgroundColor: '#b45309', paddingHorizontal: 14, paddingVertical: 8 }}>
+          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>This listing may have been removed — showing a saved copy.</Text>
+        </View>
+      )}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <Card style={{ padding: 0, overflow: 'hidden' }}>
           {l.photo
@@ -70,6 +88,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
   headTitle: { color: Colors.cream, fontWeight: '800', fontSize: 16, flex: 1 },
+  loading: { color: 'rgba(247,244,232,0.7)', fontSize: 14, fontWeight: '600', textAlign: 'center', marginTop: 40 },
   price: { fontSize: 20, fontWeight: '800', color: Colors.teal },
   pill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   pillText: { color: Colors.tealDeep, fontSize: 11, fontWeight: '800' },
