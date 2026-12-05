@@ -74,6 +74,7 @@ export default function Profile() {
       setPhoto({ uri, b64: r.base64 ?? undefined });
     }
     setEditingPhoto(null);
+    setEditing(true);
   };
 
   const save = async () => {
@@ -95,7 +96,12 @@ export default function Profile() {
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22 }}>
-          <Avatar uri={user?.avatar} name={user?.name} size={76} />
+          <View>
+            <Avatar uri={photo?.uri ?? user?.avatar} name={user?.name} size={76} />
+            <Pressable onPress={pickPhoto} hitSlop={8} style={styles.pencilBadge}>
+              <Text style={styles.pencilText}>✎</Text>
+            </Pressable>
+          </View>
           <Text style={styles.name}>{user?.name}</Text>
           <Text style={styles.meta}>@{user?.username} · {user?.email}</Text>
           {(user?.course || user?.university) &&
@@ -159,4 +165,10 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '700', color: Colors.ink, marginBottom: 4 },
   picker: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Colors.white, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.line },
   photoPrev: { width: 64, height: 64, borderRadius: Radius.md, backgroundColor: Colors.line },
+  pencilBadge: {
+    position: 'absolute', right: -4, bottom: -4, width: 26, height: 26, borderRadius: 13,
+    backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: Colors.cream,
+  },
+  pencilText: { fontSize: 12, color: Colors.tealDeep },
 });

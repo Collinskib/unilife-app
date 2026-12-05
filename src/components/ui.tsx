@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
   ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text,
   TextInput, TextInputProps, View,
@@ -132,13 +133,15 @@ function fetchUnis(): Promise<any[]> {
 }
 
 export function Header({ user, uni, seg, onBell }: {
-  user?: { name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
+  user?: { id?: number; name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
   seg?: { options: string[]; value: string; onChange: (v: string) => void };
   onBell?: () => void;
 }) {
   const campus = useCampus();
+  const router = useRouter();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [unis, setUnis] = useState<any[] | null>(null);
   const [uniFilter, setUniFilter] = useState('');
 
@@ -162,13 +165,33 @@ export function Header({ user, uni, seg, onBell }: {
         <Pressable onPress={onBell} hitSlop={10} style={{ marginRight: 14 }}>
           <Text style={{ fontSize: 20 }}>🔔</Text>
         </Pressable>
-        <Avatar uri={user?.avatar} name={user?.name} size={34} />
+        <Pressable onPress={() => setMenuOpen(true)} hitSlop={8}>
+          <Avatar uri={user?.avatar} name={user?.name} size={34} />
+        </Pressable>
       </View>
       <Pressable style={styles.uniPill} onPress={openPicker}>
         <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
         <Text style={styles.uniPillChevron}>▾</Text>
       </Pressable>
       {seg && <Segmented {...seg} />}
+
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable style={styles.sheetOverlay} onPress={() => setMenuOpen(false)}>
+          <Pressable style={[styles.sheet, { padding: 8 }]} onPress={(e) => e.stopPropagation()}>
+            {!!user?.name && <Text style={styles.sheetTitle} numberOfLines={1}>{user.name}</Text>}
+            {user?.id != null && (
+              <Pressable style={styles.uniRow} onPress={() => { setMenuOpen(false); router.push(`/person/${user.id}`); }}>
+                <Text style={{ fontSize: 18 }}>👤</Text>
+                <Text style={styles.uniRowText}>View profile</Text>
+              </Pressable>
+            )}
+            <Pressable style={styles.uniRow} onPress={() => { setMenuOpen(false); router.push('/(tabs)/profile'); }}>
+              <Text style={{ fontSize: 18 }}>✏️</Text>
+              <Text style={styles.uniRowText}>Edit profile</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
         <Pressable style={styles.sheetOverlay} onPress={() => setPickerOpen(false)}>

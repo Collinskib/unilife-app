@@ -8,10 +8,14 @@ import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
 
+const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
+const LISTING_CATS = ['Electronics', 'Books', 'Fashion', 'Accommodation', 'Furniture', 'Student services', 'Food', 'Other'];
+
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
   const [tab, setTab] = useState('Events');
+  const [cat, setCat] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [events, setEvents] = useState<any[]>([]);
   const [people, setPeople] = useState<any[]>([]);
@@ -159,13 +163,14 @@ export default function Home() {
     </Pressable>
   );
 
-  const data = tab === 'Events' ? events : tab === 'People' ? people : listings;
+  const data = (tab === 'Events' ? events : tab === 'People' ? people : listings)
+    .filter(x => !cat || x.category === cat);
   const renderItem = tab === 'Events' ? eventCard : tab === 'People' ? personCard : listingCard;
   const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: 'Marketplace' } as const;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: setTab }} onBell={() => router.push('/notifications')} />
+      <Header user={user} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); } }} onBell={() => router.push('/notifications')} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <FlatList
         data={data}
@@ -177,6 +182,25 @@ export default function Home() {
           <View style={{ gap: 10 }}>
             <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
             {searchBar}
+            {(tab === 'Events' || tab === 'Sell') && (
+              <View style={{ gap: 10 }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
+                  <Pressable onPress={() => setCat(null)} style={[styles.fchip, !cat && styles.fchipOn]}>
+                    <Text style={[styles.fchipText, !cat && styles.fchipTextOn]}>All</Text>
+                  </Pressable>
+                  {(tab === 'Events' ? EVENT_CATS : LISTING_CATS).map(c => (
+                    <Pressable key={c} onPress={() => setCat(cat === c ? null : c)} style={[styles.fchip, cat === c && styles.fchipOn]}>
+                      <Text style={[styles.fchipText, cat === c && styles.fchipTextOn]}>{c}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+                <Button
+                  title={tab === 'Events' ? '＋ Create event' : '＋ Sell an item'}
+                  small kind="gold"
+                  onPress={() => router.push(tab === 'Events' ? '/event/new' : '/sell/new')}
+                />
+              </View>
+            )}
             {tab === 'People' && friends.length > 0 && (
               <View style={{ gap: 8, marginTop: 4 }}>
                 <Text style={styles.friendsLabel}>Your people</Text>
@@ -210,6 +234,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.teal },
   pageTitle: { color: Colors.cream, fontSize: 24, fontWeight: '800', marginTop: 4 },
   searchRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  fchip: { backgroundColor: 'rgba(247,244,232,0.14)', borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(247,244,232,0.25)' },
+  fchipOn: { backgroundColor: Colors.gold, borderColor: Colors.gold },
+  fchipText: { color: Colors.cream, fontSize: 12.5, fontWeight: '700' },
+  fchipTextOn: { color: Colors.tealDeep },
   evCard: { padding: 0, overflow: 'hidden' },
   evCover: { width: '100%', height: 160, backgroundColor: Colors.tealLight },
   evCoverPh: { alignItems: 'center', justifyContent: 'center' },

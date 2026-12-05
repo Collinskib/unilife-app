@@ -75,6 +75,18 @@ export async function apiUpload(
   file: { uri: string; name: string; type: string },
   fields: Record<string, any> = {},
 ): Promise<any> {
+  return apiUploadField(path, file, 'attach', fields);
+}
+
+// Same upload path as apiUpload but with a caller-chosen multipart field name
+// (e.g. 'cover_image', 'images[]') so create forms can ship one photo.
+export async function apiUploadField(
+  path: string,
+  file: { uri: string; name: string; type: string },
+  fieldName: string,
+  fields: Record<string, any> = {},
+  method: 'POST' | 'PUT' | 'PATCH' = 'POST',
+): Promise<any> {
   const token = await getToken();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -85,9 +97,9 @@ export async function apiUpload(
   let res;
   try {
     res = await FileSystem.uploadAsync(`${API_BASE}/api${path}`, file.uri, {
-      httpMethod: 'POST',
+      httpMethod: method,
       uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-      fieldName: 'attach',
+      fieldName,
       mimeType: file.type,
       parameters,
       headers,
