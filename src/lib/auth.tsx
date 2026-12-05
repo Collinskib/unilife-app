@@ -17,6 +17,7 @@ export interface User {
   university: { id: number; name: string; short_name: string } | null;
   county: { id: number; name: string } | null;
   profile_visibility: string | null;
+  story_privacy: string | null;
   role: string | null;
 }
 

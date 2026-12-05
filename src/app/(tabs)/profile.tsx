@@ -58,6 +58,7 @@ export default function Profile() {
       name: user.name ?? '', username: user.username ?? '', course: user.course ?? '',
       year_of_study: user.year_of_study ? String(user.year_of_study) : '',
       bio: user.bio ?? '', university_id: user.university?.id ?? 0, county_id: user.county?.id ?? 0,
+      story_privacy: user.story_privacy ?? 'everyone',
     });
   }, [user]);
 
@@ -178,6 +179,9 @@ export default function Profile() {
             <View><Text style={styles.label}>Course</Text><Input value={f.course} onChangeText={v => setF(p => ({ ...p, course: v }))} /></View>
             <View><Text style={styles.label}>Year of study</Text><Input value={f.year_of_study} onChangeText={v => setF(p => ({ ...p, year_of_study: v }))} keyboardType="number-pad" /></View>
             <View><Text style={styles.label}>Bio</Text><Input value={f.bio} onChangeText={v => setF(p => ({ ...p, bio: v }))} multiline /></View>
+            <MiniPicker label="Story privacy" value={f.story_privacy === 'followers' ? 'Followers only' : 'Everyone'} placeholder="Who can view your stories"
+              options={[{ id: 'everyone', name: 'Everyone' }, { id: 'followers', name: 'Followers only' }]}
+              onPick={(o: any) => setF(p => ({ ...p, story_privacy: o.id }))} />
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button title="Save" onPress={save} loading={busy} />
               <Button title="Cancel" kind="ghost" onPress={() => setEditing(false)} />

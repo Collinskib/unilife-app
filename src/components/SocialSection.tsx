@@ -1,7 +1,7 @@
 // FB-style social section for a profile: stories rail (24h), post composer,
 // and the posts feed with likes/comments. Works for own profile (is_me)
 // and other people's profiles.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -137,7 +137,9 @@ export default function SocialSection({ person, me }: { person: any; me: any }) 
             {stories.map((s, i) => (
               <Pressable key={s.id} onPress={() => setStoryIdx(i)} style={styles.storyCell}>
                 <View style={styles.storyRing}>
-                  <Avatar uri={s.user?.avatar} name={s.user?.name ?? '?'} size={52} />
+                  {s.media_type === 'image'
+                    ? <Image source={{ uri: s.media }} style={styles.storyThumb} />
+                    : <><Avatar uri={s.user?.avatar} name={s.user?.name ?? '?'} size={52} /><Text style={styles.storyPlay}>▶</Text></>}
                 </View>
                 <Text style={styles.storyName} numberOfLines={1}>{s.is_mine ? 'You' : (s.user?.name ?? '').split(' ')[0]}</Text>
               </Pressable>
@@ -205,21 +207,72 @@ export default function SocialSection({ person, me }: { person: any; me: any }) 
 
       <ImageEditor uri={editUri ?? ''} visible={!!editUri} onDone={onEditDone} onCancel={() => { setEditUri(null); pendingPostPhoto.current = null; }} />
       {storyIdx !== null && (
-        <StoryViewerWrapper stories={stories} index={storyIdx} onClose={() => setStoryIdx(null)} onNav={setStoryIdx} />
+        <StoryViewerWrapper
+          stories={stories} index={storyIdx}
+          onClose={() => setStoryIdx(null)} onNav={setStoryIdx}
+          onDeleted={(id) => setStories(ss => ss.filter(x => x.id !== id))}
+          onViewed={(id, n) => setStories(ss => ss.map(x => x.id === id ? { ...x, views_count: n, viewed: true } : x))}
+        />
       )}
     </View>
   );
 }
 
-// StoryViewer with prev/next navigation across the rail.
-function StoryViewerWrapper({ stories, index, onClose, onNav }: { stories: any[]; index: number; onClose: () => void; onNav: (i: number) => void }) {
+// StoryViewer with prev/next navigation across the rail. Records views and,
+// for the owner, shows the viewer list and a delete button.
+function StoryViewerWrapper({ stories, index, onClose, onNav, onDeleted, onViewed }: {
+  stories: any[]; index: number; onClose: () => void; onNav: (i: number) => void;
+  onDeleted: (id: number) => void; onViewed: (id: number, n: number) => void;
+}) {
   const s = stories[index];
+  return (
+    <Modal visible={!!s} animationType="fade" onRequestClose={onClose}>
+      {s && <StoryViewer key={s.id} s={s} stories={stories} index={index} onClose={onClose} onNav={onNav} onDeleted={onDeleted} onViewed={onViewed} />}
+    </Modal>
+  );
+}
+
+function StoryViewer({ s, stories, index, onClose, onNav, onDeleted, onViewed }: {
+  s: any; stories: any[]; index: number; onClose: () => void; onNav: (i: number) => void;
+  onDeleted: (id: number) => void; onViewed: (id: number, n: number) => void;
+}) {
+  const [views, setViews] = useState<number | null>(s.views_count ?? null);
+  const [showViewers, setShowViewers] = useState(false);
+  const [viewers, setViewers] = useState<any[] | null>(null);
+  const [viewerBusy, setViewerBusy] = useState(false);
+
+  useEffect(() => {
+    if (s.viewed) return;
+    api.post(`/stories/${s.id}/view`)
+      .then((r: any) => { const n = r?.views_count ?? 0; setViews(n); onViewed(s.id, n); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openViewers = async () => {
+    if (viewers) { setShowViewers(v => !v); return; }
+    setViewerBusy(true);
+    try {
+      const r = await api.get(`/stories/${s.id}/viewers`);
+      setViewers(r.viewers ?? []);
+      setShowViewers(true);
+    } catch {} finally { setViewerBusy(false); }
+  };
+
+  const deleteStory = () => Alert.alert('Delete story?', 'This can\'t be undone.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: async () => {
+      try { await api.del(`/stories/${s.id}`); onDeleted(s.id); onClose(); } catch {}
+    }},
+  ]);
+
   return (
     <Modal visible={!!s} animationType="fade" onRequestClose={onClose}>
       <View style={styles.viewer}>
         <View style={styles.viewerTop}>
           <Text style={styles.viewerName} numberOfLines={1}>{s?.user?.name ?? ''}</Text>
           <Text style={styles.viewerTime}>{s?.time}</Text>
+          {s?.is_mine && views !== null && <Text style={styles.viewerTime}>👁 {views}</Text>}
           <Pressable onPress={onClose} hitSlop={10}><Text style={styles.viewerClose}>×</Text></Pressable>
         </View>
         <Pressable style={{ flex: 1, justifyContent: 'center' }} onPress={() => { if (index < stories.length - 1) onNav(index + 1); else onClose(); }}>
@@ -227,9 +280,31 @@ function StoryViewerWrapper({ stories, index, onClose, onNav }: { stories: any[]
             ? <PostVideo uri={s.media} />
             : s ? <Image source={{ uri: s.media }} style={styles.viewerMedia} resizeMode="contain" /> : null}
         </Pressable>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 12 }}>
+        {showViewers && viewers && (
+          <View style={styles.viewerList}>
+            {viewers.length === 0 && <Text style={styles.viewerListEmpty}>No views yet</Text>}
+            {viewers.map((v: any) => (
+              <View key={v.id} style={styles.viewerRow}>
+                <Avatar uri={v.avatar} name={v.name ?? '?'} size={30} />
+                <Text style={styles.viewerRowName} numberOfLines={1}>{v.name}</Text>
+                <Text style={styles.viewerRowTime}>{v.viewed_at ? String(v.viewed_at).slice(0, 16).replace('T', ' ') : ''}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12 }}>
           <Pressable onPress={() => index > 0 && onNav(index - 1)} disabled={index === 0}><Text style={{ color: index === 0 ? Colors.ink + '33' : Colors.gold, fontWeight: '800' }}>‹ Prev</Text></Pressable>
-          <Pressable onPress={() => index < stories.length - 1 ? onNav(index + 1) : onClose()}><Text style={{ color: Colors.gold, fontWeight: '800' }}>{index < stories.length - 1 ? 'Next ›' : 'Done'}</Text></Pressable>
+          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+            {s?.is_mine && (
+              <>
+                <Pressable onPress={openViewers} disabled={viewerBusy}>
+                  <Text style={{ color: Colors.gold, fontWeight: '800' }}>{viewerBusy ? '…' : '👁 Viewers'}</Text>
+                </Pressable>
+                <Pressable onPress={deleteStory}><Text style={{ color: '#ff8a8a', fontWeight: '800' }}>Delete</Text></Pressable>
+              </>
+            )}
+            <Pressable onPress={() => index < stories.length - 1 ? onNav(index + 1) : onClose()}><Text style={{ color: Colors.gold, fontWeight: '800' }}>{index < stories.length - 1 ? 'Next ›' : 'Done'}</Text></Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -238,7 +313,9 @@ function StoryViewerWrapper({ stories, index, onClose, onNav }: { stories: any[]
 
 const styles = StyleSheet.create({
   storyCell: { alignItems: 'center', gap: 4, width: 64 },
-  storyRing: { width: 60, height: 60, borderRadius: 30, borderWidth: 2.5, borderColor: Colors.gold, padding: 3, backgroundColor: Colors.cream },
+  storyRing: { width: 60, height: 60, borderRadius: 30, borderWidth: 2.5, borderColor: Colors.gold, padding: 3, backgroundColor: Colors.cream, overflow: 'hidden' },
+  storyThumb: { width: '100%', height: '100%', borderRadius: 27 },
+  storyPlay: { position: 'absolute', color: '#fff', fontSize: 14, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
   storyName: { fontSize: 11, fontWeight: '700', color: Colors.ink },
   composerInput: { backgroundColor: Colors.cream, borderRadius: Radius.md, padding: 10, minHeight: 70, textAlignVertical: 'top', color: Colors.ink, fontSize: 14 },
   composerAction: { color: Colors.teal, fontWeight: '800', fontSize: 13 },
@@ -258,4 +335,9 @@ const styles = StyleSheet.create({
   viewerClose: { color: '#fff', fontSize: 26, lineHeight: 26 },
   viewerMedia: { flex: 1, width: '100%' },
   viewerNav: { height: 60 },
+  viewerList: { marginHorizontal: 12, marginBottom: 8, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: Radius.md, padding: 10, maxHeight: 220 },
+  viewerListEmpty: { color: 'rgba(255,255,255,0.55)', fontSize: 13, textAlign: 'center', paddingVertical: 8 },
+  viewerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  viewerRowName: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '700' },
+  viewerRowTime: { color: 'rgba(255,255,255,0.45)', fontSize: 11 },
 });
