@@ -92,10 +92,29 @@ jobs:
           rel = s.index('release {', s.index('buildTypes {'))
           dbg = s.index('signingConfig signingConfigs.debug', rel)
           s = s[:dbg] + 'signingConfig signingConfigs.release' + s[dbg + len('signingConfig signingConfigs.debug'):]
+          s = s.replace(
+              'signingConfig signingConfigs.release',
+              'minifyEnabled true\n            shrinkResources true\n            signingConfig signingConfigs.release', 1)
+          splits_cfg = (
+              "    packagingOptions {\n"
+              "        resources.excludes += ['META-INF/*.kotlin_module', 'DebugProbesKt.bin', 'kotlin-tooling-metadata.json', 'META-INF/versions/9/OSGI-INF/MANIFEST.MF']\n"
+              "    }\n"
+              "    androidResources {\n"
+              "        localeFilters += ['en']\n"
+              "    }\n"
+              "    bundle {\n"
+              "        language { enableSplit = true }\n"
+              "        density { enableSplit = true }\n"
+              "        abi { enableSplit = true }\n"
+              "    }\n"
+              "    buildTypes {"
+          )
+          assert '    buildTypes {' in s, 'buildTypes anchor not found'
+          s = s.replace('    buildTypes {', splits_cfg, 1)
           open(p, 'w').write(s)
           print('patched build.gradle')
           EOF
-          grep -n "signingConfigs.release\|unilife-upload" app/build.gradle
+          grep -n "signingConfigs.release\|unilife-upload\|minifyEnabled\|shrinkResources\|localeFilters" app/build.gradle
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
