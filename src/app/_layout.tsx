@@ -4,6 +4,7 @@ import { StatusBar } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { setupNotificationResponses } from '@/lib/push';
+import { maybePromptStoreUpdate } from '@/lib/storeUpdate';
 import { Colors } from '@/constants/theme';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -39,7 +40,10 @@ function Guard() {
 }
 
 export default function RootLayout() {
-  useEffect(() => setupNotificationResponses(), []);
+  useEffect(() => {
+    setupNotificationResponses();
+    maybePromptStoreUpdate();
+  }, []);
   return (
     <AuthProvider>
       <StatusBar barStyle="light-content" />
