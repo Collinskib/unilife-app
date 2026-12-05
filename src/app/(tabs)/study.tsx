@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, Header, Input, Segmented } from '@/components/ui';
-import { Colors } from '@/constants/theme';
+import { Colors, Radius } from '@/constants/theme';
 
 export default function Study() {
   const { user } = useAuth();
@@ -13,6 +13,10 @@ export default function Study() {
   const [data, setData] = useState<{ groups: any[]; questions: any[]; partners: any[] }>({ groups: [], questions: [], partners: [] });
   const [q, setQ] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [nf, setNf] = useState({ name: '', course: '', subject: '', description: '' });
+  const [isPublic, setIsPublic] = useState(true);
+  const [creating, setCreating] = useState(false);
   const campus = useCampus();
 
   const load = async (search = q) => {
@@ -30,6 +34,22 @@ export default function Study() {
     const r = await api.post(`/study-groups/${g.id}/join`);
     setData(d => ({ ...d, groups: d.groups.map(x => x.id === g.id ? { ...x, joined: r.joined, members_count: x.members_count + (r.joined ? 1 : -1) } : x) }));
   };
+  const createGroup = async () => {
+    if (!nf.name.trim() || creating) return;
+    setCreating(true);
+    try {
+      await api.post('/study-groups', {
+        name: nf.name.trim(), course: nf.course.trim() || undefined,
+        subject: nf.subject.trim() || undefined, description: nf.description.trim() || undefined,
+        university_id: (user as any)?.university?.id ?? undefined,
+        is_public: isPublic,
+      });
+      setShowNew(false); setNf({ name: '', course: '', subject: '', description: '' }); setIsPublic(true);
+      await load();
+    } catch (e) {
+      Alert.alert('Could not create group', e instanceof ApiError ? e.firstError() : 'Try again.');
+    } finally { setCreating(false); }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -43,6 +63,8 @@ export default function Study() {
           <Button title="Go" small onPress={() => load(q)} />
         </View>
         <Segmented options={['Groups', 'Q&A', 'Partners']} value={tab} onChange={setTab} />
+
+        {tab === 'Groups' && <Button title="＋ New group" kind="gold" onPress={() => setShowNew(true)} />}
 
         {tab === 'Groups' && (data.groups.length ? data.groups.map(g => (
           <Card key={g.id} style={{ gap: 6 }}>
@@ -75,6 +97,26 @@ export default function Study() {
           </Card>
         )) : <Empty text="No study partners match your course yet — fill in your profile." />)}
       </ScrollView>
+
+      <Modal visible={showNew} transparent animationType="slide" onRequestClose={() => setShowNew(false)}>
+        <Pressable style={styles.modalBg} onPress={() => setShowNew(false)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>New study group</Text>
+            <Input placeholder="Group name *" value={nf.name} onChangeText={v => setNf(p => ({ ...p, name: v }))} />
+            <Input placeholder="Course (e.g. BSc CS)" value={nf.course} onChangeText={v => setNf(p => ({ ...p, course: v }))} />
+            <Input placeholder="Subject" value={nf.subject} onChangeText={v => setNf(p => ({ ...p, subject: v }))} />
+            <Input placeholder="What do you study together?" value={nf.description} onChangeText={v => setNf(p => ({ ...p, description: v }))} multiline />
+            <Pressable style={styles.pubRow} onPress={() => setIsPublic(p => !p)}>
+              <View style={[styles.checkbox, isPublic && { backgroundColor: Colors.gold, borderColor: Colors.gold }]}>{isPublic && <Text style={{ color: Colors.tealDeep, fontWeight: '900' }}>✓</Text>}</View>
+              <Text style={styles.pubText}>Public — anyone can join</Text>
+            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+              <Button title="Cancel" kind="ghost" onPress={() => setShowNew(false)} />
+              <Button title={creating ? 'Creating…' : 'Create group'} kind="gold" onPress={createGroup} />
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -88,4 +130,10 @@ const styles = StyleSheet.create({
   body: { fontSize: 13, color: 'rgba(26,46,44,0.75)' },
   row: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   rowCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: Colors.cream, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg, padding: 18, gap: 10 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: Colors.ink, marginBottom: 2 },
+  pubRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: 'rgba(26,46,44,0.35)', alignItems: 'center', justifyContent: 'center' },
+  pubText: { fontSize: 13, fontWeight: '700', color: Colors.ink },
 });
