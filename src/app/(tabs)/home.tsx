@@ -16,6 +16,7 @@ export default function Home() {
   const router = useRouter();
   const [tab, setTab] = useState('Events');
   const [cat, setCat] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [events, setEvents] = useState<any[]>([]);
   const [people, setPeople] = useState<any[]>([]);
@@ -163,14 +164,26 @@ export default function Home() {
     </Pressable>
   );
 
+  const monthKey = (iso?: string) => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
+  const monthLabel = (key: string) => {
+    const [y, m] = key.split('-').map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString('en-KE', { month: 'short', year: 'numeric' });
+  };
+  const eventMonths = [...new Set(events.map(e => monthKey(e.starts_at)).filter(Boolean) as string[])].sort();
+
   const data = (tab === 'Events' ? events : tab === 'People' ? people : listings)
-    .filter(x => !cat || x.category === cat);
+    .filter(x => !cat || x.category === cat)
+    .filter(x => tab !== 'Events' || !month || monthKey(x.starts_at) === month);
   const renderItem = tab === 'Events' ? eventCard : tab === 'People' ? personCard : listingCard;
   const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: 'Marketplace' } as const;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); } }} onBell={() => router.push('/notifications')} />
+      <Header user={user} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); setMonth(null); } }} onBell={() => router.push('/notifications')} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <FlatList
         data={data}
@@ -194,6 +207,18 @@ export default function Home() {
                     </Pressable>
                   ))}
                 </ScrollView>
+                {tab === 'Events' && eventMonths.length > 1 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
+                    <Pressable onPress={() => setMonth(null)} style={[styles.fchip, !month && styles.fchipOn]}>
+                      <Text style={[styles.fchipText, !month && styles.fchipTextOn]}>All months</Text>
+                    </Pressable>
+                    {eventMonths.map(m => (
+                      <Pressable key={m} onPress={() => setMonth(month === m ? null : m)} style={[styles.fchip, month === m && styles.fchipOn]}>
+                        <Text style={[styles.fchipText, month === m && styles.fchipTextOn]}>{monthLabel(m)}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
                 <Button
                   title={tab === 'Events' ? '＋ Create event' : '＋ Sell an item'}
                   small kind="gold"
