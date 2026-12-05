@@ -273,6 +273,23 @@ export function Empty({ text }: { text: string }) {
   );
 }
 
+// Lightweight toast: `const { show: toast, node: toastNode } = useToast()` then render {toastNode}.
+export function useToast() {
+  const [msg, setMsg] = useState('');
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = (m: string) => {
+    setMsg(m);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setMsg(''), 2000);
+  };
+  const node = msg ? (
+    <View pointerEvents="none" style={styles.toastWrap}>
+      <View style={styles.toast}><Text style={styles.toastText}>{msg}</Text></View>
+    </View>
+  ) : null;
+  return { show, node };
+}
+
 const styles = StyleSheet.create({
   logoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   logoBadge: { backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center' },
@@ -337,4 +354,12 @@ const styles = StyleSheet.create({
   uniRowText: { color: Colors.ink, fontSize: 15, fontWeight: '700' },
   uniRowYours: { color: Colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 1 },
   uniRowCheck: { color: Colors.teal, fontSize: 16, fontWeight: '800' },
+  toastWrap: {
+    position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center',
+  },
+  toast: {
+    backgroundColor: 'rgba(11,27,26,0.92)', borderRadius: Radius.pill,
+    paddingHorizontal: 18, paddingVertical: 10, maxWidth: '85%',
+  },
+  toastText: { color: Colors.cream, fontSize: 13.5, fontWeight: '700', textAlign: 'center' },
 });

@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
-import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/components/ui';
+import { Avatar, Button, Card, Empty, Header, Input, useToast, VerifyBanner } from '@/components/ui';
 import { StoryViewerModal } from '@/components/StoryViewer';
 import { Colors, Radius } from '@/constants/theme';
 
@@ -25,6 +25,7 @@ const sellLabels = { product: 'Marketplace', service: 'Services', housing: 'Hous
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
+  const { show: toast, node: toastNode } = useToast();
   const [tab, setTab] = useState('Events');
   const [sellType, setSellType] = useState<string>('product');
   const [cat, setCat] = useState<string | null>(null);
@@ -117,6 +118,7 @@ export default function Home() {
   const saveListing = async (l: any) => {
     const r = await api.post(`/listings/${l.id}/save`);
     setListings(ls => ls.map(x => x.id === l.id ? { ...x, saved: r.saved } : x));
+    toast(r.saved ? 'Saved — find it in Plans' : 'Removed from saved');
   };
 
   const refreshCtl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />;
@@ -183,7 +185,7 @@ export default function Home() {
             {!!l.seller?.id && l.seller.id !== user?.id && (
               <Pressable onPress={() => inquire(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{inqBusy === l.id ? '…' : '💬'}</Text></Pressable>
             )}
-            <Pressable onPress={() => saveListing(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+            <Pressable onPress={() => saveListing(l)} hitSlop={8} accessibilityLabel={l.saved ? 'Remove from saved' : 'Save for later'}><Text style={{ fontSize: 16 }}>{l.saved ? '❤️' : '🤍'}</Text></Pressable>
           </View>
         </View>
       </Card>
@@ -308,6 +310,7 @@ export default function Home() {
           onViewed={(id, n) => setStories(ss => ss.map(x => x.id === id ? { ...x, views_count: n, viewed: true } : x))}
         />
       )}
+      {toastNode}
     </SafeAreaView>
   );
 }

@@ -8,6 +8,7 @@ import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } 
 import { useAuth } from '@/lib/auth';
 import { api, apiUpload, mediaUrl, ApiError } from '@/lib/api';
 import { Avatar } from '@/components/ui';
+import { useChatDraft } from '@/lib/useChatDraft';
 import { showAlert } from '@/lib/alert';
 import { AudioBubble, VideoBubble, StageVideo, LinkPreview, firstUrl, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
 import ImageEditor from '@/components/ImageEditor';
@@ -69,6 +70,7 @@ export default function EventChat() {
   const flat = useRef<FlatList>(null);
   const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const restoreDraft = useChatDraft(`event:${id}`, body, setBody, editing);
 
   const load = useCallback(async () => {
     try {
@@ -112,7 +114,7 @@ export default function EventChat() {
   const send = async () => {
     const b = body.trim();
     if (editing) {
-      const mid = editing.id; setEditing(null); setBody('');
+      const mid = editing.id; setEditing(null); setBody(''); restoreDraft();
       try {
         await api.post(`/events/${id}/chat`, { do: 'edit', mid, body: b });
         setItems((old) => old.map((m) => m.id === mid ? { ...m, body: b, edited: true } : m));
@@ -486,7 +488,7 @@ export default function EventChat() {
         {editing && (
           <View style={s.editBar}>
             <Text style={s.editTxt}>✏️ Editing message</Text>
-            <Pressable onPress={() => { setEditing(null); setBody(''); }} hitSlop={8}>
+            <Pressable onPress={() => { setEditing(null); restoreDraft(); }} hitSlop={8}>
               <Text style={{ color: Colors.muted, fontSize: 15, fontWeight: '700' }}>✕</Text>
             </Pressable>
           </View>

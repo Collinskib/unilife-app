@@ -4,7 +4,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useCachedResource } from '@/lib/cache';
-import { Avatar, Button, Card } from '@/components/ui';
+import { Avatar, Button, Card, useToast } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
 
 export default function ListingDetail() {
@@ -13,10 +13,12 @@ export default function ListingDetail() {
   const res = useCachedResource<any>(`/listings/${id}`);
   const l = res.data;
   const setL = res.setData;
+  const { show: toast, node: toastNode } = useToast();
 
   const save = async () => {
     const r = await api.post(`/listings/${id}/save`);
     setL((p: any) => (p ? { ...p, saved: r.saved } : p));
+    toast(r.saved ? 'Saved — find it in Plans' : 'Removed from saved');
   };
   const dm = async () => {
     const r = await api.post(`/people/${l.seller.id}/dm`);
@@ -42,7 +44,7 @@ export default function ListingDetail() {
       <View style={styles.head}>
         <Pressable onPress={() => router.back()} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable>
         <Text style={styles.headTitle} numberOfLines={1}>Listing</Text>
-        <Pressable onPress={save} hitSlop={8}><Text style={{ fontSize: 20 }}>{l.saved ? '🔖' : '🏷️'}</Text></Pressable>
+        <Pressable onPress={save} hitSlop={8} accessibilityLabel={l.saved ? 'Remove from saved' : 'Save for later'}><Text style={{ fontSize: 20 }}>{l.saved ? '❤️' : '🤍'}</Text></Pressable>
       </View>
       {res.deletedRemote && (
         <View style={{ backgroundColor: '#b45309', paddingHorizontal: 14, paddingVertical: 8 }}>
@@ -79,6 +81,7 @@ export default function ListingDetail() {
         )}
         {!l.is_mine && !l.is_sold && <Button title="Message seller" onPress={dm} />}
       </ScrollView>
+      {toastNode}
     </SafeAreaView>
   );
 }
