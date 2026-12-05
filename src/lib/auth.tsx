@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import { api, API_BASE, getToken, setToken } from './api';
+import { api, API_BASE, ApiError, getToken, setToken } from './api';
 import { registerForPush } from './push';
 
 export interface User {
@@ -27,7 +27,7 @@ interface AuthState {
   register: (data: Record<string, any>) => Promise<void>;
   googleLogin: () => Promise<'new' | 'ok' | 'cancel'>;
   logout: () => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthState>(null as any);
@@ -37,20 +37,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
-  const refresh = async () => {
+  const refresh = async (): Promise<boolean> => {
     try {
       setUser(await api.get<User>('/me'));
-    } catch {
-      await setToken(null);
-      setUser(null);
+      return true;
+    } catch (e) {
+      // Only a definitive auth rejection ends the session — a flaky network
+      // or server hiccup must not wipe a valid token.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        await setToken(null);
+        setUser(null);
+      }
+      return false;
     }
   };
 
   useEffect(() => {
     (async () => {
-      if (await getToken()) await refresh();
+      if (await getToken()) {
+        // Cold start on bad connectivity: give /me one retry before
+        // deciding there's no session. A non-auth failure keeps the token.
+        if (!(await refresh())) {
+          await new Promise((r) => setTimeout(r, 2500));
+          await refresh();
+        }
+      }
       setReady(true);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
