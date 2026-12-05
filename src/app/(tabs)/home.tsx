@@ -9,12 +9,22 @@ import { Avatar, Button, Card, Empty, Header, Input, VerifyBanner } from '@/comp
 import { Colors, Radius } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
-const LISTING_CATS = ['Electronics', 'Books', 'Fashion', 'Accommodation', 'Furniture', 'Student services', 'Food', 'Other'];
+const SELL_TYPES = [
+  { key: 'product', label: 'Marketplace' },
+  { key: 'service', label: 'Services' },
+  { key: 'housing', label: 'Housing' },
+] as const;
+const PRODUCT_CATS = ['Electronics', 'Books', 'Fashion', 'Accommodation', 'Furniture', 'Student services', 'Food', 'Other'];
+const SERVICE_CATS = ['Tutoring & Lessons', 'Cleaning', 'Laundry', 'Hair & Beauty', 'Repairs & Maintenance', 'Design & Tech', 'Moving & Delivery', 'Other services'];
+const HOUSING_CATS = ['Single room', 'Bed-sitter', 'One bedroom', 'Two bedroom', 'Shared room', 'Hostel bed space', 'Whole house / apartment'];
+const catsFor = (t: string) => (t === 'service' ? SERVICE_CATS : t === 'housing' ? HOUSING_CATS : PRODUCT_CATS);
+const sellLabels = { product: 'Marketplace', service: 'Services', housing: 'Housing' } as const;
 
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
   const [tab, setTab] = useState('Events');
+  const [sellType, setSellType] = useState<string>('product');
   const [cat, setCat] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -40,12 +50,16 @@ export default function Home() {
       const peopleQs = new URLSearchParams(base);
       if (campus.id !== null) peopleQs.set('university_id', String(campus.id));
       const peQs = peopleQs.toString() ? `?${peopleQs.toString()}` : '';
+      const listQs = new URLSearchParams(base);
+      listQs.set('type', sellType);
+      if (campus.id !== null) listQs.set('university_id', String(campus.id));
+      const liQs = `?${listQs.toString()}`;
       const [ev, pe, li, fr] = await Promise.all([
-        api.get(`/events${withScope()}`), api.get(`/people${peQs}`), api.get(`/listings${withScope()}`), api.get('/me/following'),
+        api.get(`/events${withScope()}`), api.get(`/people${peQs}`), api.get(`/listings${liQs}`), api.get('/me/following'),
       ]);
       setEvents(ev); setPeople(pe); setListings(li); setFriends(fr);
     } catch {}
-  }, [q, campus.id]);
+  }, [q, campus.id, sellType]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
@@ -148,11 +162,11 @@ export default function Home() {
           : <View style={[styles.thumb, styles.evCoverPh]}><Text style={{ fontSize: 24 }}>🛍️</Text></View>}
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={styles.rowTitle} numberOfLines={1}>{l.title}</Text>
-          <Text style={styles.rowSub} numberOfLines={1}>{l.category}{l.condition ? ` · ${l.condition}` : ''}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>{l.category}{l.type === 'product' && l.condition ? ` · ${l.condition}` : ''}</Text>
           <Text style={styles.rowSubDim} numberOfLines={1}>{l.seller?.name ?? ''}</Text>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          <View style={styles.pricePill}><Text style={styles.priceText}>KSh {Number(l.price).toLocaleString()}</Text></View>
+          <View style={styles.pricePill}><Text style={styles.priceText}>KSh {Number(l.price).toLocaleString()}{l.price_suffix ?? ''}</Text></View>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             {!!l.seller?.id && l.seller.id !== user?.id && (
               <Pressable onPress={() => inquire(l)} hitSlop={8}><Text style={{ fontSize: 16 }}>{inqBusy === l.id ? '…' : '💬'}</Text></Pressable>
@@ -179,7 +193,7 @@ export default function Home() {
     .filter(x => !cat || x.category === cat)
     .filter(x => tab !== 'Events' || !month || monthKey(x.starts_at) === month);
   const renderItem = tab === 'Events' ? eventCard : tab === 'People' ? personCard : listingCard;
-  const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: 'Marketplace' } as const;
+  const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: sellLabels[sellType as keyof typeof sellLabels] ?? 'Marketplace' } as const;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -195,13 +209,22 @@ export default function Home() {
           <View style={{ gap: 10 }}>
             <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
             {searchBar}
+            {tab === 'Sell' && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
+                {SELL_TYPES.map(t => (
+                  <Pressable key={t.key} onPress={() => { setSellType(t.key); setCat(null); }} style={[styles.fchip, sellType === t.key && styles.fchipOn]}>
+                    <Text style={[styles.fchipText, sellType === t.key && styles.fchipTextOn]}>{t.label}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
             {(tab === 'Events' || tab === 'Sell') && (
               <View style={{ gap: 10 }}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
                   <Pressable onPress={() => setCat(null)} style={[styles.fchip, !cat && styles.fchipOn]}>
                     <Text style={[styles.fchipText, !cat && styles.fchipTextOn]}>All</Text>
                   </Pressable>
-                  {(tab === 'Events' ? EVENT_CATS : LISTING_CATS).map(c => (
+                  {(tab === 'Events' ? EVENT_CATS : catsFor(sellType)).map(c => (
                     <Pressable key={c} onPress={() => setCat(cat === c ? null : c)} style={[styles.fchip, cat === c && styles.fchipOn]}>
                       <Text style={[styles.fchipText, cat === c && styles.fchipTextOn]}>{c}</Text>
                     </Pressable>
@@ -220,9 +243,9 @@ export default function Home() {
                   </ScrollView>
                 )}
                 <Button
-                  title={tab === 'Events' ? '＋ Create event' : '＋ Sell an item'}
+                  title={tab === 'Events' ? '＋ Create event' : sellType === 'service' ? '＋ Offer a service' : sellType === 'housing' ? '＋ Post housing' : '＋ Sell an item'}
                   small kind="gold"
-                  onPress={() => router.push(tab === 'Events' ? '/event/new' : '/sell/new')}
+                  onPress={() => router.push(tab === 'Events' ? '/event/new' : `/sell/new?type=${sellType}`)}
                 />
               </View>
             )}

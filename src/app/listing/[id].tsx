@@ -38,12 +38,12 @@ export default function ListingDetail() {
             : <View style={{ height: 180, backgroundColor: Colors.tealLight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 44 }}>🛍</Text></View>}
           <View style={{ padding: 16, gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={styles.price}>KSh {Number(l.price).toLocaleString()}</Text>
+              <Text style={styles.price}>KSh {Number(l.price).toLocaleString()}{l.price_suffix ?? ''}</Text>
               {!!l.negotiable && <View style={styles.pill}><Text style={styles.pillText}>Negotiable</Text></View>}
               {!!l.is_sold && <View style={[styles.pill, { backgroundColor: '#b3261e' }]}><Text style={[styles.pillText, { color: '#fff' }]}>Sold</Text></View>}
             </View>
             <Text style={styles.title}>{l.title}</Text>
-            <Text style={styles.meta}>{l.category} · {l.condition}</Text>
+            <Text style={styles.meta}>{[l.category, l.type === 'product' ? l.condition : null, l.type === 'service' ? 'Service' : l.type === 'housing' ? 'Housing' : null].filter(Boolean).join(' · ')}</Text>
             {!!l.description && <Text style={styles.desc}>{l.description}</Text>}
           </View>
         </Card>
