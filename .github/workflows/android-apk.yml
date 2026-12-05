@@ -6,8 +6,6 @@ name: Android APK
 # so it receives OTA updates published to the matching branch.
 # Download the artifact from the Actions run page.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 permissions:
