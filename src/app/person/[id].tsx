@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -32,7 +32,11 @@ export default function Person() {
         <Text style={styles.headTitle} numberOfLines={1}>Profile</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22 }}>
+        <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22, padding: 0, overflow: 'hidden' }}>
+          {p.cover_photo
+            ? <Image source={{ uri: p.cover_photo }} style={{ width: '100%', height: 120 }} resizeMode="cover" />
+            : <View style={{ width: '100%', height: 90, backgroundColor: Colors.tealLight }} />}
+          <View style={{ alignItems: 'center', gap: 8, paddingVertical: 14 }}>
           <Avatar uri={p.avatar} name={p.name} size={80} />
           <Text style={styles.name}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
           {!!p.username && <Text style={styles.meta}>@{p.username}</Text>}
@@ -43,6 +47,7 @@ export default function Person() {
             <Text style={styles.stat}><Text style={styles.statN}>{p.followers_count ?? 0}</Text> followers</Text>
             <Text style={styles.stat}><Text style={styles.statN}>{p.following_count ?? 0}</Text> following</Text>
             {p.mutual > 0 && <Text style={styles.stat}><Text style={styles.statN}>{p.mutual}</Text> mutual</Text>}
+          </View>
           </View>
         </Card>
         {!p.is_me && (

@@ -44,7 +44,9 @@ export default function Profile() {
   const [msg, setMsg] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [photo, setPhoto] = useState<{ uri: string; b64?: string } | null>(null);
+  const [cover, setCover] = useState<{ uri: string; b64?: string } | null>(null);
   const [editingPhoto, setEditingPhoto] = useState<string | null>(null);
+  const [editingCover, setEditingCover] = useState<string | null>(null);
   const [person, setPerson] = useState<any>(null);
 
   useEffect(() => { api.get('/meta').then(setMeta).catch(() => {}); }, []);
@@ -81,14 +83,32 @@ export default function Profile() {
     setEditingPhoto(null);
     setEditing(true);
   };
+  const pickCover = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const a = !r.canceled && r.assets?.[0];
+    if (a) setEditingCover(a.uri);
+  };
+  const onCoverEdited = async (uri: string) => {
+    try {
+      const r = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 1200 } }],
+        { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+      setCover({ uri: r.uri, b64: r.base64 ?? undefined });
+    } catch {
+      const r = await ImageManipulator.manipulateAsync(uri, [], { base64: true });
+      setCover({ uri, b64: r.base64 ?? undefined });
+    }
+    setEditingCover(null);
+    setEditing(true);
+  };
 
   const save = async () => {
     if (busy) return; setBusy(true); setMsg('');
     try {
       const body: Record<string, any> = { ...f, year_of_study: f.year_of_study ? +f.year_of_study : undefined, university_id: f.university_id || undefined, county_id: f.county_id || undefined };
       if (photo?.b64) body.avatar_b64 = photo.b64;
+      if (cover?.b64) body.cover_photo_b64 = cover.b64;
       await api.patch('/me', body);
-      await refresh(); setEditing(false); setPhoto(null); setMsg('Profile saved ✓');
+      await refresh(); setEditing(false); setPhoto(null); setCover(null); setMsg('Profile saved ✓');
     } catch (e) { setMsg(e instanceof ApiError ? e.firstError() : 'Could not save.'); }
     finally { setBusy(false); }
   };
@@ -100,7 +120,11 @@ export default function Profile() {
       <Header user={user} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22 }}>
+        <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22, padding: 0, overflow: 'hidden' }}>
+          {(cover || (user as any)?.cover_photo) && (
+            <Image source={{ uri: cover?.uri ?? (user as any)?.cover_photo }} style={{ width: '100%', height: 110 }} resizeMode="cover" />
+          )}
+          <View style={{ alignItems: 'center', gap: 8, paddingVertical: 14 }}>
           <View>
             <Avatar uri={photo?.uri ?? user?.avatar} name={user?.name} size={76} />
             <Pressable onPress={pickPhoto} hitSlop={8} style={styles.pencilBadge}>
@@ -112,6 +136,7 @@ export default function Profile() {
           {(user?.course || user?.university) &&
             <Text style={styles.meta}>{[user?.course, user?.university?.short_name ?? user?.university?.name].filter(Boolean).join(' · ')}</Text>}
           {!!user?.bio && <Text style={styles.bio}>{user.bio}</Text>}
+          </View>
         </Card>
 
         {needsUni && !editing && (
@@ -133,6 +158,17 @@ export default function Profile() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Profile photo</Text>
                 <Button title={photo ? 'Change photo' : 'Pick a photo'} kind="cream" small onPress={pickPhoto} />
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              {cover
+                ? <Image source={{ uri: cover.uri }} style={styles.coverPrev} />
+                : (user as any)?.cover_photo
+                  ? <Image source={{ uri: (user as any).cover_photo }} style={styles.coverPrev} />
+                  : <View style={[styles.coverPrev, { backgroundColor: Colors.line }]} />}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Cover photo</Text>
+                <Button title={cover ? 'Change cover' : 'Pick a cover'} kind="cream" small onPress={pickCover} />
               </View>
             </View>
             <View><Text style={styles.label}>Name</Text><Input value={f.name} onChangeText={v => setF(p => ({ ...p, name: v }))} /></View>
@@ -160,6 +196,10 @@ export default function Profile() {
         <ImageEditor uri={editingPhoto} visible
           onDone={onPhotoEdited} onCancel={() => setEditingPhoto(null)} />
       )}
+      {!!editingCover && (
+        <ImageEditor uri={editingCover} visible
+          onDone={onCoverEdited} onCancel={() => setEditingCover(null)} />
+      )}
     </SafeAreaView>
   );
 }
@@ -172,6 +212,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '700', color: Colors.ink, marginBottom: 4 },
   picker: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Colors.white, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.line },
   photoPrev: { width: 64, height: 64, borderRadius: Radius.md, backgroundColor: Colors.line },
+  coverPrev: { width: 96, height: 48, borderRadius: Radius.md, backgroundColor: Colors.line },
   pencilBadge: {
     position: 'absolute', right: -4, bottom: -4, width: 26, height: 26, borderRadius: 13,
     backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center',
