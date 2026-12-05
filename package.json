@@ -48,8 +48,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint",
-    "eas": "NODE_OPTIONS=--require=./scripts/force-ipv4.cjs npx eas-cli"
+    "lint": "expo lint"
   },
   "private": true
 }
