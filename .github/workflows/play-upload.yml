@@ -1,0 +1,31 @@
+name: Play Store Upload
+
+# Uploads the most recent successful AAB artifact to the Play internal
+# testing track without rebuilding. Runs entirely on GitHub's infra —
+# nothing passes through a local machine.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download latest AAB artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list --workflow=android-aab.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId')
+          echo "using run $RUN_ID"
+          gh run download "$RUN_ID" -n unilife-release-aab
+
+      - name: Upload to Play internal track
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          packageName: ke.co.unilife
+          releaseFiles: app-release.aab
+          track: internal
+          status: completed
