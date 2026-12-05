@@ -1,7 +1,7 @@
 name: Android APK
 
 # Builds a signed release APK (expo prebuild + gradle assembleRelease) on
-# every push to master and on demand. The APK embeds expo-updates and picks
+# demand only — Play ships the AAB workflow instead. The APK embeds expo-updates and picks
 # up its channel from app.json updates.requestHeaders (currently "preview"),
 # so it receives OTA updates published to the matching branch.
 # Download the artifact from the Actions run page.
