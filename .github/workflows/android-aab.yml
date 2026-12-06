@@ -7,8 +7,9 @@ name: Android AAB (Play Store)
 #   - outputs .aab via `bundleRelease` (Play requirement)
 #   - channel switched to "production" so the Play build does NOT pull OTA
 #     updates published to the "preview" branch
-#   - android.versionCode auto-set from the run number so every upload has a
-#     unique, increasing versionCode (Play rejects duplicates)
+#   - android.versionCode auto-set from run number + 1000 offset so every
+#     upload has a unique, increasing versionCode (Play rejects duplicates;
+#     the offset avoids collisions with manually uploaded builds)
 #
 # IMPORTANT: production OTA updates must be published with the same channel
 # override (app.json preview->production) so fingerprints match this runtime.
@@ -58,7 +59,7 @@ jobs:
             const a = JSON.parse(fs.readFileSync('app.json', 'utf8'));
             a.expo.updates.requestHeaders['expo-channel-name'] = 'production';
             a.expo.android = a.expo.android || {};
-            a.expo.android.versionCode = ${GITHUB_RUN_NUMBER};
+            a.expo.android.versionCode = ${GITHUB_RUN_NUMBER} + 1000;
             fs.writeFileSync('app.json', JSON.stringify(a, null, 2) + '\n');
           "
           grep -n "expo-channel-name\|versionCode" app.json
