@@ -94,7 +94,7 @@ export function SaveHeart({ saved, onPress, style, size = 18 }: {
   };
   return (
     <Pressable onPress={toggle} hitSlop={10} style={style}>
-      <Animated.Text style={[{ fontSize: size, color: saved ? Colors.gold : Colors.cream }, anim]}>
+      <Animated.Text style={[{ fontSize: size, color: saved ? Colors.gold : Colors.cream, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }, anim]}>
         {saved ? '♥' : '♡'}
       </Animated.Text>
     </Pressable>

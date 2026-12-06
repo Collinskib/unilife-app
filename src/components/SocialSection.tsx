@@ -225,7 +225,7 @@ const styles = StyleSheet.create({
   storyThumb: { width: '100%', height: '100%', borderRadius: 27 },
   storyPlay: { position: 'absolute', color: '#fff', fontSize: 14, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
   storyName: { fontSize: 11, fontWeight: '700', color: Colors.ink },
-  composerInput: { backgroundColor: Colors.cream, borderRadius: Radius.md, padding: 10, minHeight: 70, textAlignVertical: 'top', color: Colors.ink, fontSize: 14 },
+  composerInput: { backgroundColor: Colors.white, borderRadius: Radius.md, padding: 10, minHeight: 70, textAlignVertical: 'top', color: Colors.ink, fontSize: 14, borderWidth: 1, borderColor: Colors.line },
   composerAction: { color: Colors.teal, fontWeight: '800', fontSize: 13 },
   preview: { width: '100%', height: 160, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
   postName: { fontSize: 14, fontWeight: '800', color: Colors.ink },
@@ -234,6 +234,6 @@ const styles = StyleSheet.create({
   video: { width: '100%', height: 220, borderRadius: Radius.md, backgroundColor: '#000' },
   action: { fontSize: 13, fontWeight: '700', color: 'rgba(26,46,44,0.6)' },
   commentText: { flex: 1, fontSize: 13, color: Colors.ink },
-  commentInput: { flex: 1, backgroundColor: Colors.cream, borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 7, fontSize: 13, color: Colors.ink },
+  commentInput: { flex: 1, backgroundColor: Colors.white, borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 7, fontSize: 13, color: Colors.ink, borderWidth: 1, borderColor: Colors.line },
   meta: { fontSize: 12, color: 'rgba(26,46,44,0.55)', fontWeight: '600' },
 });

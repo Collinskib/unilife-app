@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
   evMedia: { position: 'relative' },
   evCover: { width: '100%', height: 190, backgroundColor: Colors.tealLight },
   listCoverPh: { backgroundColor: '#7a5c00', alignItems: 'center', justifyContent: 'center' },
-  heartOverlay: { position: 'absolute', right: 10, top: 10, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
+  heartOverlay: { position: 'absolute', right: 10, top: 10, padding: 6 },
   evBody: { padding: 10, paddingHorizontal: 14, paddingBottom: 14, gap: 4 },
   evTitle: { fontSize: 20, fontWeight: '800', color: Colors.ink },
   evMeta: { fontSize: 14, color: '#1c2926', fontWeight: '600' },
