@@ -1,19 +1,44 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import {
   ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text,
   TextInput, TextInputProps, View,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
+import Svg, { Path } from 'react-native-svg';
+import Animated, {
+  Easing, SharedValue, interpolate, useAnimatedStyle, useSharedValue,
+  withRepeat, withSequence, withSpring, withTiming,
+} from 'react-native-reanimated';
 import { api } from '@/lib/api';
 import { setCampus, useCampus } from '@/lib/campus';
-import { Colors, Radius } from '@/constants/theme';
+import SideMenu from '@/components/SideMenu';
+import { haptic, PressableScale, SPRING_SNAP } from '@/components/motion';
+import { Colors, Hairline, Radius, Shadows } from '@/constants/theme';
 
 // ---- logo ----
 export function Logo({ size = 30 }: { size?: number }) {
+  // Gentle rock on the cap — a full spin reads as a loading spinner, a slow
+  // ±10° sway reads as a playful nod. Runs on the UI thread, loops forever.
+  const sway = useSharedValue(0);
+  useEffect(() => {
+    sway.set(withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
+        withTiming(-1, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
+      ),
+      -1, false,
+    ));
+  }, [sway]);
+  const capStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${interpolate(sway.get(), [-1, 1], [-10, 10])}deg` }],
+  }));
   return (
     <View style={styles.logoRow}>
-      <View style={[styles.logoBadge, { width: size + 6, height: size + 6, borderRadius: 11 }]}>
-        <Text style={{ fontSize: size * 0.62 }}>🎓</Text>
+      <View style={[styles.logoBadge, { width: size + 6, height: size + 6, borderRadius: 11 }, Shadows.glowGold]}>
+        <Animated.Text style={[{ fontSize: size * 0.62 }, capStyle]}>🎓</Animated.Text>
       </View>
       <Text style={styles.logoText}>Uni<Text style={{ color: Colors.gold }}>Life</Text></Text>
     </View>
@@ -44,12 +69,34 @@ export function Button({ title, onPress, kind = 'gold', small, disabled, loading
       style={({ pressed }) => [
         styles.btn,
         { backgroundColor: bg, borderWidth: kind === 'ghost' ? 1.5 : 0, borderColor: 'rgba(247,244,232,0.4)' },
+        kind === 'gold' && { ...Shadows.glowGold, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.35)' },
         small && { paddingVertical: 7, paddingHorizontal: 14 },
         pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
         (disabled || loading) && { opacity: 0.55 },
       ]}
     >
       {loading ? <ActivityIndicator size="small" color={fg} /> : <Text style={[styles.btnText, { color: fg }, small && { fontSize: 13 }]}>{title}</Text>}
+    </Pressable>
+  );
+}
+
+// Save/heart toggle with a spring pop — the pop IS the feedback, haptic is
+// paired but never the only signal.
+export function SaveHeart({ saved, onPress, style, size = 18 }: {
+  saved: boolean; onPress: () => void; style?: any; size?: number;
+}) {
+  const s = useSharedValue(1);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.get() }] }));
+  const toggle = () => {
+    s.set(withSequence(withSpring(1.4, { duration: 120 }), withSpring(1, { duration: 220 })));
+    haptic.light();
+    onPress();
+  };
+  return (
+    <Pressable onPress={toggle} hitSlop={10} style={style}>
+      <Animated.Text style={[{ fontSize: size, color: saved ? Colors.gold : Colors.cream }, anim]}>
+        {saved ? '♥' : '♡'}
+      </Animated.Text>
     </Pressable>
   );
 }
@@ -74,6 +121,35 @@ export function GoogleButton({ onPress, loading }: { onPress?: () => void; loadi
             <Image source={require('@/assets/images/google-icon.png')} style={{ width: 18, height: 18 }} />
           </View>
           <Text style={styles.gText}>Continue with Google</Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+// ---- Apple sign-in button (Apple brand: black pill + logo) ----
+export function AppleButton({ onPress, loading }: { onPress?: () => void; loading?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      style={({ pressed }) => [
+        styles.aBtn,
+        pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+        loading && { opacity: 0.6 },
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={Colors.cream} />
+      ) : (
+        <>
+          <Svg width={15} height={18} viewBox="0 0 384 512">
+            <Path
+              fill={Colors.cream}
+              d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"
+            />
+          </Svg>
+          <Text style={styles.aText}>Continue with Apple</Text>
         </>
       )}
     </Pressable>
@@ -105,14 +181,38 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-// ---- segmented control (Events | People | Sell) ----
+// ---- segmented control (Events | People | Sell) — gold pill slides behind
+// the active label on the UI thread; no crossfade, no snap.
 export function Segmented({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
+  const [w, setW] = useState(0);
+  const ox = useSharedValue(0);
+  const ow = useSharedValue(0);
+  const ready = useSharedValue(0);
+  const idx = Math.max(0, options.indexOf(value));
+
+  useEffect(() => {
+    if (!w) return;
+    const itemW = w / options.length;
+    ox.set(withSpring(idx * itemW, SPRING_SNAP));
+    ow.set(withSpring(itemW, SPRING_SNAP));
+    ready.set(withSpring(1, SPRING_SNAP));
+  }, [idx, w, options.length, ox, ow, ready]);
+
+  const pill = useAnimatedStyle(() => ({
+    width: ow.get(),
+    opacity: ready.get(),
+    transform: [{ translateX: ox.get() }],
+  }));
+
   return (
-    <View style={styles.segWrap}>
+    <View style={styles.segWrap} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <Animated.View pointerEvents="none" style={[styles.segPill, pill]} />
       {options.map(o => {
         const active = o === value;
         return (
-          <Pressable key={o} onPress={() => onChange(o)} style={[styles.segItem, active && styles.segItemOn]}>
+          <Pressable key={o}
+            onPress={() => { if (o !== value) { haptic.selection(); onChange(o); } }}
+            style={styles.segItem}>
             <Text style={[styles.segText, active && styles.segTextOn]}>{o}</Text>
           </Pressable>
         );
@@ -132,18 +232,34 @@ function fetchUnis(): Promise<any[]> {
   return unisCache;
 }
 
-export function Header({ user, uni, seg, onBell }: {
+export function Header({ user, uni, seg, onBell, scrollY }: {
   user?: { id?: number; name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
   seg?: { options: string[]; value: string; onChange: (v: string) => void };
   onBell?: () => void;
+  scrollY?: SharedValue<number>;
 }) {
   const campus = useCampus();
   const router = useRouter();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(false);
   const [unis, setUnis] = useState<any[] | null>(null);
   const [uniFilter, setUniFilter] = useState('');
+  const subH = useSharedValue(0);
+
+  // Collapse the campus pill + segmented row as the feed scrolls. The header
+  // stays in flow, so shrinking it just hands the space back to the list.
+  const subAnim = useAnimatedStyle(() => {
+    if (!scrollY) return {};
+    const t = Math.min(Math.max(scrollY.get() / 48, 0), 1);
+    return { height: subH.get() * (1 - t), opacity: 1 - t };
+  });
+  const rowAnim = useAnimatedStyle(() => {
+    if (!scrollY) return {};
+    const t = Math.min(Math.max(scrollY.get() / 64, 0), 1);
+    return { transform: [{ scale: interpolate(t, [0, 1], [1, 0.96], 'clamp') }] };
+  });
 
   const openPicker = () => {
     setPickerOpen(true);
@@ -159,7 +275,13 @@ export function Header({ user, uni, seg, onBell }: {
 
   return (
     <View style={styles.header}>
+      <BlurView intensity={30} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,48,46,0.35)' }]} />
+      <Animated.View style={rowAnim}>
       <View style={styles.headerRow}>
+        <Pressable onPress={() => setSideOpen(true)} hitSlop={10} style={styles.burger} accessibilityLabel="Open menu">
+          <Text style={styles.burgerTxt}>☰</Text>
+        </Pressable>
         <Logo />
         <View style={{ flex: 1 }} />
         <Pressable onPress={onBell} hitSlop={10} style={{ marginRight: 14 }}>
@@ -169,15 +291,24 @@ export function Header({ user, uni, seg, onBell }: {
           <Avatar uri={user?.avatar} name={user?.name} size={34} />
         </Pressable>
       </View>
-      <Pressable style={styles.uniPill} onPress={openPicker}>
-        <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
-        <Text style={styles.uniPillChevron}>▾</Text>
-      </Pressable>
-      {seg && <Segmented {...seg} />}
+      </Animated.View>
+      <Animated.View style={[{ overflow: 'hidden' }, subAnim]}
+        onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
+        <View style={{ paddingTop: 12, gap: 12 }}>
+        <Pressable style={styles.uniPill} onPress={openPicker}>
+          <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
+          <Text style={[styles.uniPillChevron, { transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }]}>▾</Text>
+        </Pressable>
+        {seg && <Segmented {...seg} />}
+        </View>
+      </Animated.View>
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={styles.sheetOverlay} onPress={() => setMenuOpen(false)}>
+        <View style={styles.sheetOverlay}>
+          <BlurView intensity={24} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuOpen(false)} />
           <Pressable style={[styles.sheet, { padding: 8 }]} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.grabber} />
             {!!user?.name && <Text style={styles.sheetTitle} numberOfLines={1}>{user.name}</Text>}
             {user?.id != null && (
               <Pressable style={styles.uniRow} onPress={() => { setMenuOpen(false); router.push(`/person/${user.id}`); }}>
@@ -190,12 +321,15 @@ export function Header({ user, uni, seg, onBell }: {
               <Text style={styles.uniRowText}>Edit profile</Text>
             </Pressable>
           </Pressable>
-        </Pressable>
+        </View>
       </Modal>
 
       <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
-        <Pressable style={styles.sheetOverlay} onPress={() => setPickerOpen(false)}>
+        <View style={styles.sheetOverlay}>
+          <BlurView intensity={24} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPickerOpen(false)} />
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.grabber} />
             <Text style={styles.sheetTitle}>Browse a campus</Text>
             <TextInput
               style={styles.sheetSearch}
@@ -232,8 +366,10 @@ export function Header({ user, uni, seg, onBell }: {
               }
             />
           </Pressable>
-        </Pressable>
+        </View>
       </Modal>
+
+      <SideMenu visible={sideOpen} onClose={() => setSideOpen(false)} />
     </View>
   );
 }
@@ -264,11 +400,54 @@ export function VerifyBanner({ email }: { email: string }) {
   );
 }
 
-export function Empty({ text }: { text: string }) {
+export function Empty({ text, cta }: { text: string; cta?: { label: string; onPress: () => void } }) {
   return (
-    <View style={{ alignItems: 'center', paddingVertical: 60, gap: 8 }}>
-      <Text style={{ fontSize: 34 }}>🌵</Text>
+    <View style={{ alignItems: 'center', paddingVertical: 60, gap: 10 }}>
+      <View style={styles.emptyGlow}>
+        <Text style={{ fontSize: 34 }}>🌵</Text>
+      </View>
+      <Text style={styles.emptyEyebrow}>NOTHING HERE YET</Text>
       <Text style={{ color: Colors.muted, fontSize: 14, textAlign: 'center' }}>{text}</Text>
+      {cta && <PressableScale onPress={cta.onPress} style={styles.emptyCta}>
+        <Text style={styles.emptyCtaText}>{cta.label}</Text>
+      </PressableScale>}
+    </View>
+  );
+}
+
+// Pulsing cream block for feed skeletons — opacity breathes 0.4→1 on the UI
+// thread, no JS timers.
+export function Skeleton({ w = '100%', h = 16, r, style }: {
+  w?: number | `${number}%` | 'auto'; h?: number; r?: number; style?: any;
+}) {
+  const o = useSharedValue(0.4);
+  useEffect(() => {
+    o.set(withRepeat(withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.quad) }), -1, true));
+  }, [o]);
+  const anim = useAnimatedStyle(() => ({ opacity: o.get() }));
+  return (
+    <Animated.View style={[{
+      width: w as any, height: h, borderRadius: r ?? Radius.sm,
+      backgroundColor: 'rgba(247,244,232,0.12)',
+    }, anim, style]} />
+  );
+}
+
+// Three cream-card silhouettes matching the feed card rhythm.
+export function FeedSkeleton() {
+  return (
+    <View style={{ gap: 12 }}>
+      {[0, 1, 2].map(i => (
+        <View key={i} style={[styles.card, { padding: 0, overflow: 'hidden', gap: 0 }]}>
+          <Skeleton h={180} r={0} />
+          <View style={{ padding: 14, gap: 10 }}>
+            <Skeleton h={16} w="70%" />
+            <Skeleton h={12} w="45%" />
+            <Skeleton h={12} w="55%" />
+            <Skeleton h={30} w={110} r={Radius.pill} style={{ marginTop: 4 }} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -305,6 +484,13 @@ const styles = StyleSheet.create({
   },
   gIconWrap: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   gText: { color: '#1F1F1F', fontWeight: '600', fontSize: 15 },
+  aBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#000', borderRadius: Radius.pill, paddingVertical: 13, paddingHorizontal: 20,
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    elevation: 2, gap: 10,
+  },
+  aText: { color: Colors.cream, fontWeight: '600', fontSize: 15 },
   verifyWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: 'rgba(245,184,0,0.18)', borderWidth: 1, borderColor: 'rgba(245,184,0,0.45)',
@@ -317,31 +503,45 @@ const styles = StyleSheet.create({
     paddingVertical: 12, fontSize: 15, color: Colors.ink, borderWidth: 1, borderColor: Colors.line,
   },
   fieldLabel: { color: Colors.cream, fontWeight: '700', fontSize: 13, opacity: 0.9 },
-  card: { backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 14 },
-  segWrap: { flexDirection: 'row', gap: 8 },
-  segItem: {
-    flex: 1, paddingVertical: 9, borderRadius: Radius.pill, alignItems: 'center',
-    backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.18)',
-  },
-  segItemOn: { backgroundColor: Colors.gold, borderColor: Colors.gold },
+  card: { backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 14, ...Shadows.card, borderWidth: Hairline, borderColor: 'rgba(26,46,44,0.06)' },
+  segWrap: { flexDirection: 'row', position: 'relative' },
+  segPill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: Radius.pill, backgroundColor: Colors.gold, ...Shadows.glowGold },
+  segItem: { flex: 1, paddingVertical: 9, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
   segText: { color: Colors.muted, fontWeight: '700', fontSize: 13 },
   segTextOn: { color: Colors.tealDeep },
-  header: { paddingHorizontal: 16, paddingTop: 8, gap: 12 },
+  header: {
+    paddingHorizontal: 16, paddingTop: 8,
+    borderBottomWidth: Hairline, borderBottomColor: 'rgba(247,244,232,0.12)',
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center' },
+  burger: { marginRight: 10, width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  burgerTxt: { color: Colors.cream, fontSize: 17, fontWeight: '800', marginTop: -2 },
   uniPill: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.18)',
+    backgroundColor: 'rgba(247,244,232,0.12)', borderWidth: Hairline, borderColor: 'rgba(247,244,232,0.20)',
     borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 10,
   },
   uniPillText: { color: Colors.cream, fontSize: 13, fontWeight: '600', flex: 1 },
   uniPillChevron: { color: Colors.gold, fontSize: 14, fontWeight: '800' },
   sheetOverlay: {
-    flex: 1, backgroundColor: 'rgba(11,61,58,0.6)', justifyContent: 'flex-end',
+    flex: 1, backgroundColor: 'rgba(11,61,58,0.35)', justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: Colors.cream, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg,
     padding: 20, paddingBottom: 34, gap: 12,
   },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(247,244,232,0.35)', marginBottom: 6 },
+  emptyGlow: {
+    width: 88, height: 88, borderRadius: 44, backgroundColor: 'rgba(245,184,0,0.10)',
+    alignItems: 'center', justifyContent: 'center',
+    ...Shadows.glowGold,
+  },
+  emptyEyebrow: { color: 'rgba(247,244,232,0.55)', fontSize: 11, fontWeight: '800', letterSpacing: 1.4 },
+  emptyCta: {
+    marginTop: 6, backgroundColor: 'rgba(247,244,232,0.10)', borderRadius: Radius.pill,
+    borderWidth: Hairline, borderColor: 'rgba(247,244,232,0.25)', paddingHorizontal: 20, paddingVertical: 10,
+  },
+  emptyCtaText: { color: Colors.cream, fontSize: 13.5, fontWeight: '800' },
   sheetTitle: { color: Colors.ink, fontSize: 18, fontWeight: '800' },
   sheetSearch: {
     backgroundColor: Colors.white, borderRadius: Radius.md, paddingHorizontal: 14,

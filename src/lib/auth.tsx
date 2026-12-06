@@ -27,6 +27,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   register: (data: Record<string, any>) => Promise<void>;
   googleLogin: () => Promise<'new' | 'ok' | 'cancel'>;
+  appleLogin: () => Promise<'new' | 'ok' | 'cancel'>;
   logout: () => Promise<void>;
   refresh: () => Promise<boolean>;
 }
@@ -102,6 +103,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return url.searchParams.get('new') ? 'new' : 'ok';
   };
 
+  // Same backend-OAuth handoff as googleLogin, against /auth/apple.
+  const appleLogin = async (): Promise<'new' | 'ok' | 'cancel'> => {
+    const returnUrl = Linking.createURL('auth');
+    const res = await WebBrowser.openAuthSessionAsync(
+      `${API_BASE}/auth/apple?mobile=1&return=${encodeURIComponent(returnUrl)}`,
+      returnUrl
+    );
+    if (res.type !== 'success') return 'cancel';
+    const url = new URL(res.url);
+    if (url.searchParams.get('error')) return 'cancel';
+    const token = url.searchParams.get('token');
+    if (!token) return 'cancel';
+    await setToken(token);
+    await refresh();
+    return url.searchParams.get('new') ? 'new' : 'ok';
+  };
+
   const logout = async () => {
     try { await api.post('/logout'); } catch {}
     await setToken(null);
@@ -109,7 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, ready, login, register, googleLogin, logout, refresh }}>
+    <AuthContext.Provider value={{ user, ready, login, register, googleLogin, appleLogin, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

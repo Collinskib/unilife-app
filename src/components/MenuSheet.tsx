@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Radius } from '@/constants/theme';
 
@@ -45,9 +46,11 @@ export default function MenuSheet({ visible, onClose, title, subtitle, items, ca
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <View style={s.wrap}>
         <Animated.View style={[s.backdrop, backdrop]}>
+          <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
         <Animated.View style={[s.sheet, sheet]}>
+          <View style={s.grabber} />
           {(title || subtitle) && (
             <View style={s.head}>
               {!!title && <Text style={s.title} numberOfLines={1}>{title}</Text>}
@@ -86,6 +89,10 @@ const s = StyleSheet.create({
     borderTopLeftRadius: Radius.lg + 4,
     borderTopRightRadius: Radius.lg + 4,
     paddingTop: 8,
+  },
+  grabber: {
+    alignSelf: 'center', width: 40, height: 4, borderRadius: 2,
+    backgroundColor: 'rgba(26,46,44,0.25)', marginBottom: 8,
   },
   head: { alignItems: 'center', paddingVertical: 12, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: Colors.line },
   title: { fontSize: 15, fontWeight: '800', color: Colors.ink },

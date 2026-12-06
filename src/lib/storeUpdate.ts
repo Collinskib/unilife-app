@@ -3,15 +3,17 @@
 // update priority set in Play Console); iOS falls back to an App Store sheet.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import * as ExpoInAppUpdates from 'expo-in-app-updates';
 
 const DISMISSED_KEY = 'unilife.storeUpdate.dismissedVersion';
 
 // Returns true when an update flow was started. Never throws — update
-// checks must never break the app.
+// checks must never break the app. The module is required lazily because
+// expo-in-app-updates is a native module that Expo Go doesn't ship.
 export async function maybePromptStoreUpdate(): Promise<boolean> {
   if (__DEV__ || Platform.OS === 'web') return false;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const ExpoInAppUpdates = require('expo-in-app-updates');
     const result = await ExpoInAppUpdates.checkForUpdate();
     if (!result.updateAvailable) return false;
 

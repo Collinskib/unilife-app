@@ -4,6 +4,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { api, apiUploadField, ApiError } from '@/lib/api';
+import { pickImageAsset } from '@/lib/pickImage';
 import { useAuth } from '@/lib/auth';
 import { Button, Card, Input } from '@/components/ui';
 import { Colors, Radius } from '@/constants/theme';
@@ -44,9 +45,8 @@ export default function NewListing() {
   const [error, setError] = useState('');
 
   const pickPhoto = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
-    if (r.canceled || !r.assets[0]) return;
-    const a = r.assets[0];
+    const a = await pickImageAsset('library');
+    if (!a) return;
     setPhoto({ uri: a.uri, name: a.fileName ?? 'photo.jpg', type: a.mimeType ?? 'image/jpeg' });
   };
 

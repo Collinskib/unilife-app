@@ -1,5 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
+import { useSharedValue } from 'react-native-reanimated';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +17,7 @@ export default function Chats() {
   const [d, setD] = useState<{ conversations: any[]; groups: any[] }>({ conversations: [], groups: [] });
   const [refreshing, setRefreshing] = useState(false);
   const [delTarget, setDelTarget] = useState<{ kind: 'conversation' | 'event'; id: number; name: string } | null>(null);
+  const scrollY = useSharedValue(0);
 
   const load = useCallback(async () => {
     try { setD(await api.get('/conversations')); } catch {}
@@ -92,7 +94,7 @@ export default function Chats() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} />
+      <Header user={user} scrollY={scrollY} />
       <View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={styles.title}>Messages</Text>
@@ -108,6 +110,8 @@ export default function Chats() {
         keyExtractor={x => String(x.id)}
         renderItem={tab === 'Chats' ? convRow : groupRow}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />}
+        onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
         contentContainerStyle={{ padding: 16, gap: 10 }}
         ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — join an event to open its chat.'} />}
       />

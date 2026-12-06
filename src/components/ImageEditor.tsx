@@ -61,6 +61,8 @@ function EditorInner({ uri, onDone, onCancel }: {
   const [stageW, setStageW] = useState(360);
   const [crop, setCrop] = useState<Rect | null>(null);
   const cropStart = useRef<Rect | null>(null);
+  const [imgOff, setImgOff] = useState<Pt>({ x: 0, y: 0 }); // image pan offset (stage px)
+  const imgOffStart = useRef<Pt>({ x: 0, y: 0 });
   const [measured, setMeasured] = useState(false);
 
   React.useEffect(() => {
@@ -81,6 +83,7 @@ function EditorInner({ uri, onDone, onCancel }: {
   };
 
   const enterCrop = () => {
+    setImgOff({ x: 0, y: 0 });
     setCrop({ x: disp.x + disp.w * 0.08, y: disp.y + disp.h * 0.08, w: disp.w * 0.84, h: disp.h * 0.84 });
     setMode('crop');
   };
@@ -118,19 +121,41 @@ function EditorInner({ uri, onDone, onCancel }: {
     },
   });
 
+  // Keep the panned image covering the crop frame: its displayed origin is
+  // disp + off, so off is bounded so the image rect always contains the frame.
+  const clampOff = (off: Pt, c: Rect): Pt => ({
+    x: clamp(off.x, c.x + c.w - (disp.x + disp.w), c.x - disp.x),
+    y: clamp(off.y, c.y + c.h - (disp.y + disp.h), c.y - disp.y),
+  });
+  const off = mode === 'crop' && crop ? clampOff(imgOff, crop) : { x: 0, y: 0 };
+
+  // Drag the image itself under the crop frame (touches that miss the frame
+  // and its corners fall through to the stage and land here).
+  // eslint-disable-next-line react-hooks/refs -- gesture callbacks, not render
+  const imgPan = PanResponder.create({
+    onStartShouldSetPanResponder: () => mode === 'crop' && !!crop,
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
+    onPanResponderGrant: () => { imgOffStart.current = off; },
+    onPanResponderMove: (_e, g) => {
+      const c = crop; if (!c) return;
+      setImgOff(clampOff({ x: imgOffStart.current.x + g.dx, y: imgOffStart.current.y + g.dy }, c));
+    },
+  });
+
   const applyCrop = async () => {
     if (!crop) return;
     setBusy(true);
     try {
       const px = {
-        originX: Math.max(0, (crop.x - disp.x) / disp.scale),
-        originY: Math.max(0, (crop.y - disp.y) / disp.scale),
+        originX: Math.max(0, (crop.x - (disp.x + off.x)) / disp.scale),
+        originY: Math.max(0, (crop.y - (disp.y + off.y)) / disp.scale),
         width: Math.min(nat.w, crop.w / disp.scale),
         height: Math.min(nat.h, crop.h / disp.scale),
       };
       const r = await ImageManipulator.manipulateAsync(img, [{ crop: px }], { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG });
       setHistory((h) => [...h, img]);
-      setImg(r.uri); setMode('none'); setCrop(null); cropStart.current = null;
+      setImg(r.uri); setMode('none'); setCrop(null); cropStart.current = null; setImgOff({ x: 0, y: 0 });
       Image.getSize(r.uri, (w, h) => setNat({ w, h }), () => {});
     } catch { /* keep original */ } finally { setBusy(false); }
   };
@@ -140,7 +165,7 @@ function EditorInner({ uri, onDone, onCancel }: {
     try {
       const r = await ImageManipulator.manipulateAsync(img, [{ rotate: deg }], { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG });
       setHistory((h) => [...h, img]);
-      setImg(r.uri); setStrokes([]); setCrop(null); cropStart.current = null; setMode('none');
+      setImg(r.uri); setStrokes([]); setCrop(null); cropStart.current = null; setImgOff({ x: 0, y: 0 }); setMode('none');
       Image.getSize(r.uri, (w, h) => setNat({ w, h }), () => {});
     } catch { /* keep original */ } finally { setBusy(false); }
   };
@@ -181,7 +206,7 @@ function EditorInner({ uri, onDone, onCancel }: {
       Image.getSize(prev, (w, hh) => setNat({ w, h: hh }), () => {});
       return h.slice(0, -1);
     });
-    setStrokes([]); setCrop(null); cropStart.current = null; setMode('none');
+    setStrokes([]); setCrop(null); cropStart.current = null; setImgOff({ x: 0, y: 0 }); setMode('none');
   };
 
   return (
@@ -194,8 +219,10 @@ function EditorInner({ uri, onDone, onCancel }: {
 
       <View ref={stage} collapsable={false} style={s.stage}
         onLayout={(e) => setStageW(e.nativeEvent.layout.width)}
-        {...(mode === 'draw' ? drawPan.panHandlers : {})}>
-        <Image source={{ uri: img }} style={s.img} resizeMode="contain" />
+        {...(mode === 'draw' ? drawPan.panHandlers : mode === 'crop' ? imgPan.panHandlers : {})}>
+        <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: off.x }, { translateY: off.y }] }]}>
+          <Image source={{ uri: img }} style={s.img} resizeMode="contain" />
+        </View>
 
         {mode === 'draw' && (
           <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -213,7 +240,17 @@ function EditorInner({ uri, onDone, onCancel }: {
             <View style={[s.dim, { top: crop.y + crop.h, left: 0, right: 0, bottom: 0 }]} />
             <View style={[s.dim, { top: crop.y, left: 0, width: crop.x, height: crop.h }]} />
             <View style={[s.dim, { top: crop.y, left: crop.x + crop.w, right: 0, height: crop.h }]} />
-            <View {...framePan.panHandlers} style={[s.frame, { left: crop.x, top: crop.y, width: crop.w, height: crop.h }]} />
+            <View {...framePan.panHandlers} style={[s.frame, { left: crop.x, top: crop.y, width: crop.w, height: crop.h }]}>
+              {[{ left: '33.333%', top: 0, bottom: 0, width: 1 }, { left: '66.666%', top: 0, bottom: 0, width: 1 },
+                { top: '33.333%', left: 0, right: 0, height: 1 }, { top: '66.666%', left: 0, right: 0, height: 1 }].map((ln, i) => (
+                <View key={i} style={[s.gridLine, ln as any]} />
+              ))}
+              {/* L-bracket corners — pro-tool framing mark instead of a full border */}
+              <View style={[s.bracket, { left: -2, top: -2, borderRightWidth: 0, borderBottomWidth: 0 }]} />
+              <View style={[s.bracket, { right: -2, top: -2, borderLeftWidth: 0, borderBottomWidth: 0 }]} />
+              <View style={[s.bracket, { left: -2, bottom: -2, borderRightWidth: 0, borderTopWidth: 0 }]} />
+              <View style={[s.bracket, { right: -2, bottom: -2, borderLeftWidth: 0, borderTopWidth: 0 }]} />
+            </View>
             {[
               { x: crop.x, y: crop.y }, { x: crop.x + crop.w, y: crop.y },
               { x: crop.x, y: crop.y + crop.h }, { x: crop.x + crop.w, y: crop.y + crop.h },
@@ -230,7 +267,7 @@ function EditorInner({ uri, onDone, onCancel }: {
 
       {mode === 'crop' ? (
         <View style={s.tools}>
-          <Pressable onPress={() => { setMode('none'); setCrop(null); cropStart.current = null; }} style={s.tool}><Text style={s.toolTxt}>Cancel</Text></Pressable>
+          <Pressable onPress={() => { setMode('none'); setCrop(null); cropStart.current = null; setImgOff({ x: 0, y: 0 }); }} style={s.tool}><Text style={s.toolTxt}>Cancel</Text></Pressable>
           <Pressable onPress={applyCrop} style={[s.tool, s.toolGo]}><Text style={[s.toolTxt, s.toolGoTxt]}>Apply crop</Text></Pressable>
         </View>
       ) : mode === 'draw' ? (
@@ -269,7 +306,9 @@ const s = StyleSheet.create({
   stage: { height: STAGE_H, marginHorizontal: 8, borderRadius: 14, overflow: 'hidden', backgroundColor: '#0d120f' },
   img: { width: '100%', height: '100%' },
   dim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
-  frame: { position: 'absolute', borderWidth: 1.5, borderColor: '#fff' },
+  frame: { position: 'absolute' },
+  bracket: { position: 'absolute', width: 22, height: 22, borderColor: Colors.gold, borderWidth: 3.5, borderRadius: 2 },
+  gridLine: { position: 'absolute', backgroundColor: 'rgba(247,244,232,0.28)' },
   corner: { position: 'absolute', width: 32, height: 32, borderRadius: 16, backgroundColor: '#fff', borderWidth: 2, borderColor: Colors.gold },
   busy: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,.35)' },
   swatches: { flexDirection: 'row', justifyContent: 'center', gap: 12, paddingTop: 16 },

@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
+import { useSharedValue } from 'react-native-reanimated';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
@@ -26,6 +27,7 @@ export default function Plans() {
   const router = useRouter();
   const [d, setD] = useState<any>({ going: [], saved_events: [], my_events: [], study_groups: [], saved_listings: [] });
   const [refreshing, setRefreshing] = useState(false);
+  const scrollY = useSharedValue(0);
   const load = async () => { try { setD(await api.get('/plans')); } catch {} };
   useEffect(() => { load(); }, []);
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
@@ -34,8 +36,8 @@ export default function Plans() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} />
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <Header user={user} scrollY={scrollY} />
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 16 }}>
         <Text style={styles.title}>My Plans</Text>
 
         <Section title="Going to" show={d.going.length}>

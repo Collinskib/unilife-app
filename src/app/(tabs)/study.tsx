@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useSharedValue } from 'react-native-reanimated';
 import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
@@ -9,6 +11,7 @@ import { Colors, Radius } from '@/constants/theme';
 
 export default function Study() {
   const { user } = useAuth();
+  const router = useRouter();
   const [tab, setTab] = useState('Groups');
   const [data, setData] = useState<{ groups: any[]; questions: any[]; partners: any[] }>({ groups: [], questions: [], partners: [] });
   const [q, setQ] = useState('');
@@ -17,6 +20,10 @@ export default function Study() {
   const [nf, setNf] = useState({ name: '', course: '', subject: '', description: '' });
   const [isPublic, setIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [showAsk, setShowAsk] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [aq, setAq] = useState({ title: '', body: '', course: '', subject: '' });
+  const scrollY = useSharedValue(0);
   const campus = useCampus();
 
   const load = async (search = q) => {
@@ -50,11 +57,26 @@ export default function Study() {
       Alert.alert('Could not create group', e instanceof ApiError ? e.firstError() : 'Try again.');
     } finally { setCreating(false); }
   };
+  const askQuestion = async () => {
+    if (!aq.title.trim() || !aq.body.trim() || asking) return;
+    setAsking(true);
+    try {
+      const r = await api.post('/study/questions', {
+        title: aq.title.trim(), body: aq.body.trim(),
+        course: aq.course.trim() || undefined,
+        subject: aq.subject.trim() || undefined,
+      });
+      setData(d => ({ ...d, questions: [r.question, ...d.questions] }));
+      setShowAsk(false); setAq({ title: '', body: '', course: '', subject: '' });
+    } catch (e) {
+      Alert.alert('Could not post question', e instanceof ApiError ? e.firstError() : 'Try again.');
+    } finally { setAsking(false); }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} />
-      <ScrollView style={{ flex: 1 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <Header user={user} scrollY={scrollY} />
+      <ScrollView style={{ flex: 1 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Text style={styles.title}>Study</Text>
         <View style={styles.searchRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -65,6 +87,7 @@ export default function Study() {
         <Segmented options={['Groups', 'Q&A', 'Partners']} value={tab} onChange={setTab} />
 
         {tab === 'Groups' && <Button title="＋ New group" kind="gold" onPress={() => setShowNew(true)} />}
+        {tab === 'Q&A' && <Button title="＋ Ask a question" kind="gold" onPress={() => setShowAsk(true)} />}
 
         {tab === 'Groups' && (data.groups.length ? data.groups.map(g => (
           <Card key={g.id} style={{ gap: 6 }}>
@@ -80,11 +103,13 @@ export default function Study() {
         )) : <Empty text="No study groups yet." />)}
 
         {tab === 'Q&A' && (data.questions.length ? data.questions.map(qn => (
-          <Card key={qn.id} style={{ gap: 5 }}>
-            <Text style={styles.cardTitle}>{qn.title}</Text>
-            {!!qn.body && <Text style={styles.body} numberOfLines={2}>{qn.body}</Text>}
-            <Text style={styles.meta}>{qn.author}{qn.course ? ` · ${qn.course}` : ''} · {qn.answers_count} answers · {qn.time}</Text>
-          </Card>
+          <Pressable key={qn.id} onPress={() => router.push(`/question/${qn.id}`)}>
+            <Card style={{ gap: 5 }}>
+              <Text style={styles.cardTitle}>{qn.title}</Text>
+              {!!qn.body && <Text style={styles.body} numberOfLines={2}>{qn.body}</Text>}
+              <Text style={styles.meta}>{qn.author?.name ?? 'Student'}{qn.course ? ` · ${qn.course}` : ''} · {qn.answers_count} answers · {qn.time}</Text>
+            </Card>
+          </Pressable>
         )) : <Empty text="No questions yet — ask the first one." />)}
 
         {tab === 'Partners' && (data.partners.length ? data.partners.map(p => (
@@ -113,6 +138,22 @@ export default function Study() {
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
               <Button title="Cancel" kind="ghost" onPress={() => setShowNew(false)} />
               <Button title={creating ? 'Creating…' : 'Create group'} kind="gold" onPress={createGroup} />
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={showAsk} transparent animationType="slide" onRequestClose={() => setShowAsk(false)}>
+        <Pressable style={styles.modalBg} onPress={() => setShowAsk(false)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>Ask the class</Text>
+            <Input placeholder="Question title *" value={aq.title} onChangeText={v => setAq(p => ({ ...p, title: v }))} />
+            <Input placeholder="Details *" value={aq.body} onChangeText={v => setAq(p => ({ ...p, body: v }))} multiline />
+            <Input placeholder="Course (e.g. BSc CS)" value={aq.course} onChangeText={v => setAq(p => ({ ...p, course: v }))} />
+            <Input placeholder="Subject" value={aq.subject} onChangeText={v => setAq(p => ({ ...p, subject: v }))} />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+              <Button title="Cancel" kind="ghost" onPress={() => setShowAsk(false)} />
+              <Button title={asking ? 'Posting…' : 'Post question'} kind="gold" onPress={askQuestion} />
             </View>
           </Pressable>
         </Pressable>

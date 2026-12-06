@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { api, apiUpload, mediaUrl, ApiError } from '@/lib/api';
 import { Avatar } from '@/components/ui';
 import { useChatDraft } from '@/lib/useChatDraft';
+import { pickImageAsset } from '@/lib/pickImage';
 import { showAlert } from '@/lib/alert';
 import { AudioBubble, VideoBubble, StageVideo, ViewOnceBubble, LinkPreview, firstUrl, fmtSecs, b, type MediaMsg, type Staged } from '@/components/chatMedia';
 import ImageEditor from '@/components/ImageEditor';
@@ -271,16 +272,14 @@ export default function ChatThread() {
     setAtt({ uri, name, mime, kind });
 
   const pickImage = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
-    const a = r.assets?.[0];
-    if (!r.canceled && a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
+    const a = await pickImageAsset('library');
+    if (a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
   };
 
   // System camera — has a built-in flip button for front/back.
   const pickCamera = async () => {
-    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
-    const a = r.assets?.[0];
-    if (!r.canceled && a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
+    const a = await pickImageAsset('camera');
+    if (a) stage(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', 'image');
   };
 
   const pickVideo = async () => {

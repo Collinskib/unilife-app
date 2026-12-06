@@ -6,6 +6,7 @@ import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View 
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { api, apiUploadField, ApiError } from '@/lib/api';
+import { pickImageAsset } from '@/lib/pickImage';
 import { Avatar, Button, Card } from '@/components/ui';
 import { StoryViewerModal } from '@/components/StoryViewer';
 import ImageEditor from '@/components/ImageEditor';
@@ -33,8 +34,8 @@ export default function SocialSection({ person, me }: { person: any; me: any }) 
   const patchPost = (id: number, fn: (p: any) => any) => setPosts(ps => ps.map(p => p.id === id ? fn(p) : p));
 
   const pickStoryImage = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-    if (!r.canceled && r.assets[0]) setEditUri(r.assets[0].uri);
+    const a = await pickImageAsset('library');
+    if (a) setEditUri(a.uri);
   };
   const pickStoryVideo = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], quality: 0.9 });
@@ -73,9 +74,8 @@ export default function SocialSection({ person, me }: { person: any; me: any }) 
   };
 
   const pickPostPhoto = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-    if (r.canceled || !r.assets[0]) return;
-    const a = r.assets[0];
+    const a = await pickImageAsset('library');
+    if (!a) return;
     setEditUri(a.uri); // reuse the cropper; flag via pendingPostPhoto
     pendingPostPhoto.current = { uri: a.uri, name: a.fileName ?? 'photo.jpg', type: a.mimeType ?? 'image/jpeg' };
   };

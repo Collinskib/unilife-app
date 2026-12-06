@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSharedValue } from 'react-native-reanimated';
 import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, Modal, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -48,6 +49,7 @@ export default function Profile() {
   const [editingPhoto, setEditingPhoto] = useState<string | null>(null);
   const [editingCover, setEditingCover] = useState<string | null>(null);
   const [person, setPerson] = useState<any>(null);
+  const scrollY = useSharedValue(0);
 
   useEffect(() => { api.get('/meta').then(setMeta).catch(() => {}); }, []);
   useEffect(() => {
@@ -118,9 +120,9 @@ export default function Profile() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} />
+      <Header user={user} scrollY={scrollY} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 120 }}>
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22, padding: 0, overflow: 'hidden' }}>
           {(cover || (user as any)?.cover_photo) && (
             <Image source={{ uri: cover?.uri ?? (user as any)?.cover_photo }} style={{ width: '100%', height: 110 }} resizeMode="cover" />
