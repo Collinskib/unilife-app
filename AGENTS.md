@@ -39,3 +39,20 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## OTA updates & runtime versions
+
+- **Always publish OTAs with `scripts/publish-ota.sh "message"`** — never bare
+  `eas update`. The script dual-publishes under both runtimes in the fleet:
+  the `appVersion` runtime (current binaries) and the vc1007 bridge
+  fingerprint `1a545415…` embedded in the build that is in the wild. Retire
+  the bridge section once the next AAB has rolled out to testers.
+- `runtimeVersion` uses the `appVersion` policy (runtime == the `version`
+  field). It is deterministic across environments — do NOT switch back to
+  `fingerprint`: CI builds and local publishes compute different fingerprints
+  even for identical trees, which silently breaks OTA delivery.
+- **When adding, removing, or upgrading ANY native module** (anything with
+  native code, e.g. datetimepicker, not pure-JS libs): bump `version` in
+  `app.json` before the next publish/build. If forgotten, an OTA could land
+  on binaries lacking the native code and crash. Pure-JS changes never need
+  a bump.

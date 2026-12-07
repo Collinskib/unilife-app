@@ -62,7 +62,9 @@
       }
     },
     "owner": "unilife808",
-    "runtimeVersion": "1a545415f6be9b948b4c6c4b4c1f81f1d1e5fa9a",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "updates": {
       "url": "https://u.expo.dev/ae67d34d-7bc1-45be-9128-2fdf1ba23cc3",
       "checkAutomatically": "ON_LOAD",
