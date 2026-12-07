@@ -6,18 +6,12 @@ import { api, apiUploadField, ApiError, mediaUrl } from '@/lib/api';
 import { pickImageAsset } from '@/lib/pickImage';
 import { useAuth } from '@/lib/auth';
 import { Button, Card, Input } from '@/components/ui';
+import { DateTimeField, parseApiDateTime, toApiDateTime } from '@/components/DateTimeField';
 import { Colors, Radius } from '@/constants/theme';
 
 const CATEGORIES = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
 
 // ISO → "YYYY-MM-DD HH:mm" in local time for the text inputs.
-const fmtDT = (iso?: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-
 export default function EventForm() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -28,8 +22,8 @@ export default function EventForm() {
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [venue, setVenue] = useState('');
   const [location, setLocation] = useState('');
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
+  const [startsAt, setStartsAt] = useState<Date | null>(null);
+  const [endsAt, setEndsAt] = useState<Date | null>(null);
   const [description, setDescription] = useState('');
   const [maxParticipants, setMaxParticipants] = useState('');
   const [isPaid, setIsPaid] = useState(false);
@@ -54,7 +48,7 @@ export default function EventForm() {
       setTitle(e.title ?? '');
       if (CATEGORIES.includes(e.category)) setCategory(e.category);
       setVenue(e.venue ?? ''); setLocation(e.location ?? '');
-      setStartsAt(fmtDT(e.starts_at)); setEndsAt(fmtDT(e.ends_at));
+      setStartsAt(parseApiDateTime(e.starts_at)); setEndsAt(parseApiDateTime(e.ends_at));
       setDescription(e.description ?? '');
       setMaxParticipants(e.max_participants ? String(e.max_participants) : '');
       setIsPaid(!!e.is_paid); setPrice(e.price != null ? String(e.price) : '');
@@ -71,13 +65,13 @@ export default function EventForm() {
   };
 
   const submit = async () => {
-    if (!title.trim() || !venue.trim() || !startsAt.trim()) { setError('Title, venue and start time are required.'); return; }
+    if (!title.trim() || !venue.trim() || !startsAt) { setError('Title, venue and start time are required.'); return; }
     if (!uniId) { setError('Pick the hosting university.'); return; }
     setBusy(true); setError('');
     const fields: Record<string, any> = {
       title: title.trim(), description: description.trim() || undefined,
       category, venue: venue.trim(), location: location.trim() || undefined,
-      starts_at: startsAt.trim(), ends_at: endsAt.trim() || undefined,
+      starts_at: toApiDateTime(startsAt), ends_at: endsAt ? toApiDateTime(endsAt) : undefined,
       max_participants: maxParticipants.trim() || undefined,
       is_paid: isPaid ? '1' : '0', price: isPaid ? price.trim() : undefined,
       eligibility,
@@ -143,8 +137,14 @@ export default function EventForm() {
           </View>
           <Input placeholder="Venue (e.g. Main auditorium)" value={venue} onChangeText={setVenue} maxLength={160} />
           <Input placeholder="Location / hall (optional)" value={location} onChangeText={setLocation} maxLength={160} />
-          <Input placeholder="Starts — e.g. 2026-12-05 18:00" value={startsAt} onChangeText={setStartsAt} />
-          <Input placeholder="Ends — e.g. 2026-12-05 22:00 (optional)" value={endsAt} onChangeText={setEndsAt} />
+          <View style={{ gap: 6 }}>
+            <Text style={styles.label}>Starts</Text>
+            <DateTimeField value={startsAt} onChange={setStartsAt} placeholder="Pick start date & time" />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.label}>Ends (optional)</Text>
+            <DateTimeField value={endsAt} onChange={setEndsAt} placeholder="Pick end date & time" minDate={startsAt ?? undefined} />
+          </View>
           <Input placeholder="Max participants (optional)" value={maxParticipants} onChangeText={setMaxParticipants} keyboardType="numeric" />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Switch value={isPaid} onValueChange={setIsPaid} trackColor={{ true: Colors.gold }} thumbColor={Colors.tealDeep} />
