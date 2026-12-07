@@ -2,7 +2,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
 import { api, apiUploadField, ApiError, mediaUrl } from '@/lib/api';
 import { pickImageAsset } from '@/lib/pickImage';
 import { useAuth } from '@/lib/auth';
@@ -36,6 +35,8 @@ export default function EventForm() {
   const [isPaid, setIsPaid] = useState(false);
   const [price, setPrice] = useState('');
   const [eligibility, setEligibility] = useState<'own_university' | 'all'>('own_university');
+  const [unis, setUnis] = useState<any[]>([]);
+  const [uniId, setUniId] = useState<number | null>(() => (user as any)?.university_id ?? user?.university?.id ?? null);
   const [cover, setCover] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [existingCover, setExistingCover] = useState<string | null>(null);
   const [removeCover, setRemoveCover] = useState(false);
@@ -43,8 +44,13 @@ export default function EventForm() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    api.get('/meta').then((m: any) => setUnis(m.universities ?? [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!id) return;
     api.get(`/events/${id}`).then((e: any) => {
+      if (e.university_id) setUniId(e.university_id);
       setTitle(e.title ?? '');
       if (CATEGORIES.includes(e.category)) setCategory(e.category);
       setVenue(e.venue ?? ''); setLocation(e.location ?? '');
@@ -66,8 +72,7 @@ export default function EventForm() {
 
   const submit = async () => {
     if (!title.trim() || !venue.trim() || !startsAt.trim()) { setError('Title, venue and start time are required.'); return; }
-    const uniId = editing ? undefined : ((user as any)?.university_id ?? user?.university?.id);
-    if (!editing && !uniId) { setError('Your account has no university set.'); return; }
+    if (!uniId) { setError('Pick the hosting university.'); return; }
     setBusy(true); setError('');
     const fields: Record<string, any> = {
       title: title.trim(), description: description.trim() || undefined,
@@ -76,13 +81,14 @@ export default function EventForm() {
       max_participants: maxParticipants.trim() || undefined,
       is_paid: isPaid ? '1' : '0', price: isPaid ? price.trim() : undefined,
       eligibility,
+      university_id: String(uniId),
     };
-    if (!editing) fields.university_id = String(uniId);
     if (editing && removeCover && !cover) fields.remove_cover = '1';
     try {
       let r;
       if (cover) {
-        r = await apiUploadField(editing ? `/events/${id}` : '/events', cover, 'cover_image', fields, editing ? 'PATCH' : 'POST');
+        if (editing) fields._method = 'PATCH';
+        r = await apiUploadField(editing ? `/events/${id}` : '/events', cover, 'cover_image', fields, 'POST');
       } else {
         r = editing ? await api.patch(`/events/${id}`, fields) : await api.post('/events', fields);
       }
@@ -122,6 +128,17 @@ export default function EventForm() {
                   <Text style={[styles.chipText, category === c && styles.chipTextOn]}>{c}</Text>
                 </Pressable>
               ))}
+            </View>
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.label}>Hosting university</Text>
+            <View style={styles.chips}>
+              {unis.map((u) => (
+                <Pressable key={u.id} onPress={() => setUniId(u.id)} style={[styles.chip, uniId === u.id && styles.chipOn]}>
+                  <Text style={[styles.chipText, uniId === u.id && styles.chipTextOn]}>{u.short_name ?? u.name}</Text>
+                </Pressable>
+              ))}
+              {unis.length === 0 && <Text style={styles.chipText}>Loading…</Text>}
             </View>
           </View>
           <Input placeholder="Venue (e.g. Main auditorium)" value={venue} onChangeText={setVenue} maxLength={160} />

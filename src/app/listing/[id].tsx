@@ -80,6 +80,9 @@ export default function ListingDetail() {
           </Pressable>
         )}
         {!l.is_mine && !l.is_sold && <Button title="Message seller" onPress={dm} />}
+        {!!l.is_mine && (
+          <Button title="✏️ Edit listing" kind="cream" onPress={() => router.push(`/sell/new?id=${l.id}`)} />
+        )}
       </ScrollView>
       {toastNode}
     </SafeAreaView>
