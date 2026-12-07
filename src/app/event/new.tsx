@@ -12,6 +12,14 @@ import { Colors, Radius } from '@/constants/theme';
 const CATEGORIES = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
 
 // ISO → "YYYY-MM-DD HH:mm" in local time for the text inputs.
+function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
+  return (
+    <Text style={styles.label}>
+      {children}{required ? <Text style={styles.req}> (required)</Text> : null}
+    </Text>
+  );
+}
+
 export default function EventForm() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -113,9 +121,12 @@ export default function EventForm() {
           </Pressable>
         )}
         <Card style={{ gap: 12 }}>
-          <Input placeholder="Event title" value={title} onChangeText={setTitle} maxLength={160} />
           <View style={{ gap: 6 }}>
-            <Text style={styles.label}>Category</Text>
+            <Label required>Event title</Label>
+            <Input placeholder="e.g. Campus Open Mic" value={title} onChangeText={setTitle} maxLength={160} />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Label required>Category</Label>
             <View style={styles.chips}>
               {CATEGORIES.map(c => (
                 <Pressable key={c} onPress={() => setCategory(c)} style={[styles.chip, category === c && styles.chipOn]}>
@@ -125,7 +136,7 @@ export default function EventForm() {
             </View>
           </View>
           <View style={{ gap: 6 }}>
-            <Text style={styles.label}>Hosting university</Text>
+            <Label required>Hosting university</Label>
             <View style={styles.chips}>
               {unis.map((u) => (
                 <Pressable key={u.id} onPress={() => setUniId(u.id)} style={[styles.chip, uniId === u.id && styles.chipOn]}>
@@ -135,10 +146,13 @@ export default function EventForm() {
               {unis.length === 0 && <Text style={styles.chipText}>Loading…</Text>}
             </View>
           </View>
-          <Input placeholder="Venue (e.g. Main auditorium)" value={venue} onChangeText={setVenue} maxLength={160} />
+          <View style={{ gap: 6 }}>
+            <Label required>Venue</Label>
+            <Input placeholder="e.g. Main auditorium" value={venue} onChangeText={setVenue} maxLength={160} />
+          </View>
           <Input placeholder="Location / hall (optional)" value={location} onChangeText={setLocation} maxLength={160} />
           <View style={{ gap: 6 }}>
-            <Text style={styles.label}>Starts</Text>
+            <Label required>Starts</Label>
             <DateTimeField value={startsAt} onChange={setStartsAt} placeholder="Pick start date & time" />
           </View>
           <View style={{ gap: 6 }}>
@@ -152,7 +166,7 @@ export default function EventForm() {
           </View>
           {isPaid && <Input placeholder="Price (KSh)" value={price} onChangeText={setPrice} keyboardType="numeric" />}
           <View style={{ gap: 6 }}>
-            <Text style={styles.label}>Who can join</Text>
+            <Label required>Who can join</Label>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {([['own_university', 'My campus'], ['all', 'Everyone']] as const).map(([v, l]) => (
                 <Pressable key={v} onPress={() => setEligibility(v)} style={[styles.chip, eligibility === v && styles.chipOn, { paddingHorizontal: 18 }]}>
@@ -179,6 +193,7 @@ const styles = StyleSheet.create({
   photoPh: { alignItems: 'center', justifyContent: 'center', gap: 6 },
   photoHint: { color: 'rgba(247,244,232,0.7)', fontWeight: '700' },
   label: { color: Colors.ink, fontSize: 13, fontWeight: '800' },
+  req: { color: 'rgba(26,46,44,0.5)', fontWeight: '600', fontSize: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { backgroundColor: Colors.cream, borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(26,46,44,0.15)' },
   chipOn: { backgroundColor: Colors.teal, borderColor: Colors.teal },
