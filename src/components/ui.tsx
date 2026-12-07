@@ -183,6 +183,41 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
 
 // ---- segmented control (Events | People | Sell) — gold pill slides behind
 // the active label on the UI thread; no crossfade, no snap.
+const SEG_ICONS: Record<string, string> = { events: '📅', people: '👥', sell: '🏷️' };
+const SEG_SLIDE = { damping: 18, stiffness: 200 };
+
+// Icon pop — the glyph of the newly active segment punches up to 1.25x and
+// springs back, once per selection.
+function SegItem({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  const pop = useSharedValue(1);
+  useEffect(() => {
+    if (active) {
+      pop.set(1);
+      pop.set(withSequence(withTiming(1.25, { duration: 110 }), withSpring(1, { damping: 14, stiffness: 260 })));
+    }
+  }, [active, pop]);
+  const iconAnim = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
+  return (
+    <Pressable onPress={onPress} style={styles.segItem}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+        {!!SEG_ICONS[label.toLowerCase()] && (
+          <Animated.Text style={[{ fontSize: 13 }, iconAnim]}>{SEG_ICONS[label.toLowerCase()]}</Animated.Text>
+        )}
+        <Text style={[styles.segText, active && styles.segTextOn]}>{label}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// Hairline divider between segments — fades out when the gold pill is
+// adjacent to either side of it.
+function SegDivider({ hidden }: { hidden: boolean }) {
+  const o = useSharedValue(hidden ? 0 : 1);
+  useEffect(() => { o.set(withTiming(hidden ? 0 : 1, { duration: 180 })); }, [hidden, o]);
+  const anim = useAnimatedStyle(() => ({ opacity: o.get() }));
+  return <Animated.View style={[styles.segDivider, anim]} />;
+}
+
 export function Segmented({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
   const [w, setW] = useState(0);
   const ox = useSharedValue(0);
@@ -192,9 +227,9 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
 
   useEffect(() => {
     if (!w) return;
-    const itemW = w / options.length;
-    ox.set(withSpring(idx * itemW, SPRING_SNAP));
-    ow.set(withSpring(itemW, SPRING_SNAP));
+    const itemW = (w - 8) / options.length;
+    ox.set(withSpring(4 + idx * itemW, SEG_SLIDE));
+    ow.set(withSpring(itemW, SEG_SLIDE));
     ready.set(withSpring(1, SPRING_SNAP));
   }, [idx, w, options.length, ox, ow, ready]);
 
@@ -207,14 +242,14 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
   return (
     <View style={styles.segWrap} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
       <Animated.View pointerEvents="none" style={[styles.segPill, pill]} />
-      {options.map(o => {
+      {options.map((o, i) => {
         const active = o === value;
         return (
-          <Pressable key={o}
-            onPress={() => { if (o !== value) { haptic.selection(); onChange(o); } }}
-            style={styles.segItem}>
-            <Text style={[styles.segText, active && styles.segTextOn]}>{o}</Text>
-          </Pressable>
+          <React.Fragment key={o}>
+            {i > 0 && <SegDivider hidden={idx === i - 1 || idx === i} />}
+            <SegItem label={o} active={active}
+              onPress={() => { if (o !== value) { haptic.light(); onChange(o); } }} />
+          </React.Fragment>
         );
       })}
     </View>
@@ -292,9 +327,12 @@ export function Header({ user, uni, seg, onBell, scrollY }: {
         </Pressable>
       </View>
       </Animated.View>
-      <Animated.View style={[{ overflow: 'hidden' }, subAnim]}
-        onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
-        <View style={{ paddingTop: 12, gap: 12 }}>
+      <Animated.View style={[{ overflow: 'hidden' }, subAnim]}>
+        {/* measure the inner wrapper, not the collapsing outer view — the
+            outer starts at height 0, so measuring it would keep it at 0
+            forever and the campus pill + segmented row would never show */}
+        <View style={{ paddingTop: 12, gap: 12 }}
+          onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
         <Pressable style={styles.uniPill} onPress={openPicker}>
           <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
           <Text style={[styles.uniPillChevron, { transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }]}>▾</Text>
@@ -504,11 +542,12 @@ const styles = StyleSheet.create({
   },
   fieldLabel: { color: Colors.cream, fontWeight: '700', fontSize: 13, opacity: 0.9 },
   card: { backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 14, ...Shadows.card, borderWidth: Hairline, borderColor: 'rgba(26,46,44,0.06)' },
-  segWrap: { flexDirection: 'row', position: 'relative' },
+  segWrap: { flexDirection: 'row', position: 'relative', alignItems: 'center', backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.15)', borderRadius: Radius.pill, padding: 4 },
+  segDivider: { width: 1, alignSelf: 'stretch', marginVertical: 6, backgroundColor: 'rgba(247,244,232,0.20)' },
   segPill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: Radius.pill, backgroundColor: Colors.gold, ...Shadows.glowGold },
-  segItem: { flex: 1, paddingVertical: 9, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  segText: { color: Colors.muted, fontWeight: '700', fontSize: 13 },
-  segTextOn: { color: Colors.tealDeep },
+  segItem: { flex: 1, paddingVertical: 8, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
+  segText: { color: 'rgba(247,244,232,0.7)', fontWeight: '700', fontSize: 13 },
+  segTextOn: { color: Colors.ink },
   header: {
     paddingHorizontal: 16, paddingTop: 8,
     borderBottomWidth: Hairline, borderBottomColor: 'rgba(247,244,232,0.12)',
