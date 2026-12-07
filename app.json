@@ -46,8 +46,7 @@
           "enableBackgroundRecording": false
         }
       ],
-      "expo-video",
-      "@react-native-community/datetimepicker"
+      "expo-video"
     ],
     "experiments": {
       "reactCompiler": false
