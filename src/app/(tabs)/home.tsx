@@ -2,7 +2,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown, useSharedValue } from 'react-native-reanimated';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -10,7 +9,6 @@ import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, FeedSkeleton, Header, Input, SaveHeart, useToast, VerifyBanner } from '@/components/ui';
 import { haptic, PressableScale } from '@/components/motion';
-import { StoryViewerModal } from '@/components/StoryViewer';
 import { Colors, Radius, Shadows } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -39,8 +37,6 @@ export default function Home() {
   const [suggested, setSuggested] = useState<any[]>([]);
   const [friends, setFriends] = useState<any[]>([]);
   const [listings, setListings] = useState<any[]>([]);
-  const [stories, setStories] = useState<any[]>([]);
-  const [storyIdx, setStoryIdx] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [booted, setBooted] = useState(false);
   const [msgBusy, setMsgBusy] = useState<number | null>(null);
@@ -83,11 +79,11 @@ export default function Home() {
       const [evC, liC] = await Promise.all([cacheRead<any[]>(evPath), cacheRead<any[]>(liPath)]);
       if (evC) setEvents(evC.data ?? []);
       if (liC) setListings(liC.data ?? []);
-      const [ev, pe, li, fr, st, sg] = await Promise.all([
-        api.get(evPath), api.get(`/people${peQs}`), api.get(liPath), api.get('/me/following'), api.get('/stories'), api.get('/people?suggest=1'),
+      const [ev, pe, li, fr, sg] = await Promise.all([
+        api.get(evPath), api.get(`/people${peQs}`), api.get(liPath), api.get('/me/following'), api.get('/people?suggest=1'),
       ]);
       cacheWrite(evPath, ev); cacheWrite(liPath, li);
-      setEvents(ev); setPeople(pe); setListings(li); setFriends(fr); setStories(st ?? []); setSuggested(sg ?? []);
+      setEvents(ev); setPeople(pe); setListings(li); setFriends(fr); setSuggested(sg ?? []);
     } catch {}
     finally { setBooted(true); }
   }, [q, campus.id, sellType]);
@@ -263,24 +259,6 @@ export default function Home() {
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
             <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
-            {tab !== 'Sell' && stories.length > 0 && (
-              <View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 4, paddingHorizontal: 20 }}>
-                  {stories.map((s, i) => (
-                    <Pressable key={s.id} onPress={() => setStoryIdx(i)} style={styles.storyCell}>
-                      <View style={styles.storyRing}>
-                        {s.media_type === 'image'
-                          ? <Image source={{ uri: s.media }} style={styles.storyThumb} />
-                          : <><Avatar uri={s.user?.avatar} name={s.user?.name ?? '?'} size={52} /><Text style={styles.storyPlay}>▶</Text></>}
-                      </View>
-                      <Text style={styles.storyName} numberOfLines={1}>{s.is_mine ? 'You' : (s.user?.name ?? '').split(' ')[0]}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-                <LinearGradient colors={[Colors.teal, 'transparent']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} pointerEvents="none" style={styles.railFadeLeft} />
-                <LinearGradient colors={['transparent', Colors.teal]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} pointerEvents="none" style={styles.railFadeRight} />
-              </View>
-            )}
             {searchBar}
             {tab === 'Sell' && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
@@ -374,14 +352,6 @@ export default function Home() {
           : <FeedSkeleton />}
       />
       </Animated.View>
-      {storyIdx !== null && (
-        <StoryViewerModal
-          stories={stories} index={storyIdx}
-          onClose={() => setStoryIdx(null)} onNav={setStoryIdx}
-          onDeleted={(id) => setStories(ss => ss.filter(x => x.id !== id))}
-          onViewed={(id, n) => setStories(ss => ss.map(x => x.id === id ? { ...x, views_count: n, viewed: true } : x))}
-        />
-      )}
       {toastNode}
     </SafeAreaView>
   );
@@ -435,14 +405,7 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
   pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4, ...Shadows.glowGold },
   priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5, fontVariant: ['tabular-nums'] },
-  storyCell: { alignItems: 'center', gap: 4, width: 64 },
-  storyRing: { width: 60, height: 60, borderRadius: 30, borderWidth: 2.5, borderColor: Colors.gold, padding: 3, backgroundColor: Colors.cream, overflow: 'hidden' },
-  storyThumb: { width: '100%', height: '100%', borderRadius: 27 },
-  storyPlay: { position: 'absolute', color: '#fff', fontSize: 14, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
-  storyName: { fontSize: 11, fontWeight: '700', color: Colors.cream },
   friendsLabel: { color: 'rgba(247,244,232,0.55)', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.2 },
-  railFadeLeft: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 28 },
-  railFadeRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 28 },
   friendChip: { alignItems: 'center', gap: 4, width: 104 },
   friendName: { fontSize: 12, fontWeight: '700', color: Colors.cream, textAlign: 'center' },
   friendFact: { fontSize: 10, fontStyle: 'italic', color: 'rgba(247,244,232,0.6)', textAlign: 'center' },
