@@ -1,12 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, apiUploadField, ApiError, mediaUrl } from '@/lib/api';
-import { pickImageAsset } from '@/lib/pickImage';
+import { api, apiUploadFiles, ApiError, mediaUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Button, Card, Input } from '@/components/ui';
 import { DateTimeField, parseApiDateTime, toApiDateTime } from '@/components/DateTimeField';
+import { CoverVideoValue, GalleryItem, MediaEditor } from '@/components/MediaEditor';
 import { Colors, Radius } from '@/constants/theme';
 
 const CATEGORIES = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -39,9 +39,9 @@ export default function EventForm() {
   const [eligibility, setEligibility] = useState<'own_university' | 'all'>('own_university');
   const [unis, setUnis] = useState<any[]>([]);
   const [uniId, setUniId] = useState<number | null>(() => (user as any)?.university_id ?? user?.university?.id ?? null);
-  const [cover, setCover] = useState<{ uri: string; name: string; type: string } | null>(null);
-  const [existingCover, setExistingCover] = useState<string | null>(null);
-  const [removeCover, setRemoveCover] = useState(false);
+  const [photos, setPhotos] = useState<GalleryItem[]>([]);
+  const [coverVideo, setCoverVideo] = useState<CoverVideoValue>(null);
+  const [originalVideo, setOriginalVideo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -61,21 +61,29 @@ export default function EventForm() {
       setMaxParticipants(e.max_participants ? String(e.max_participants) : '');
       setIsPaid(!!e.is_paid); setPrice(e.price != null ? String(e.price) : '');
       setEligibility(e.eligibility === 'all' ? 'all' : 'own_university');
-      setExistingCover(e.cover ?? null);
+      const paths = Array.isArray(e.image_paths) ? e.image_paths : [];
+      const urls = Array.isArray(e.images) ? e.images : [];
+      setPhotos(paths.map((path: string, index: number) => ({
+        key: `existing:${index}`, kind: 'existing' as const,
+        uri: mediaUrl(urls[index] ?? e.cover) ?? '', path, cover: index === 0,
+      })).filter((x: GalleryItem) => x.uri));
+      setOriginalVideo(e.cover_video ?? null);
+      setCoverVideo(e.cover_video ? { uri: mediaUrl(e.cover_video) ?? e.cover_video, removed: false } : null);
     }).catch(() => setError('Could not load event.')).finally(() => setLoading(false));
   }, [id]);
-
-  const pickCover = async () => {
-    const a = await pickImageAsset('library');
-    if (!a) return;
-    setCover({ uri: a.uri, name: a.fileName ?? 'cover.jpg', type: a.mimeType ?? 'image/jpeg' });
-    setRemoveCover(false);
-  };
 
   const submit = async () => {
     if (!title.trim() || !venue.trim() || !startsAt) { setError('Title, venue and start time are required.'); return; }
     if (!uniId) { setError('Pick the hosting university.'); return; }
     setBusy(true); setError('');
+
+    const newPhotos = photos.filter(x => x.kind === 'new' && x.file);
+    const coverItem = photos.find(x => x.cover) ?? photos[0];
+    const coverKey = coverItem
+      ? coverItem.kind === 'existing'
+        ? coverItem.key
+        : `new:${newPhotos.indexOf(coverItem)}`
+      : '';
     const fields: Record<string, any> = {
       title: title.trim(), description: description.trim() || undefined,
       category, venue: venue.trim(), location: location.trim() || undefined,
@@ -84,23 +92,30 @@ export default function EventForm() {
       is_paid: isPaid ? '1' : '0', price: isPaid ? price.trim() : undefined,
       eligibility,
       university_id: String(uniId),
+      kept_images: photos.filter(x => x.kind === 'existing' && x.path).map(x => x.path),
+      cover_key: coverKey,
+      gallery_touched: '1',
     };
-    if (editing && removeCover && !cover) fields.remove_cover = '1';
+    if (coverVideo?.file) fields.cover_video_duration = String(coverVideo.duration ?? 0);
+    if (editing && originalVideo && !coverVideo) fields.remove_cover_video = '1';
+
+    const files = newPhotos.map(x => ({ field: 'gallery_images[]', file: x.file! }));
+    if (coverVideo?.file) files.push({ field: 'cover_video', file: coverVideo.file });
+
     try {
+      const path = editing ? `/events/${id}` : '/events';
       let r;
-      if (cover) {
+      if (files.length) {
         if (editing) fields._method = 'PATCH';
-        r = await apiUploadField(editing ? `/events/${id}` : '/events', cover, 'cover_image', fields, 'POST');
+        r = await apiUploadFiles(path, files, fields);
       } else {
-        r = editing ? await api.patch(`/events/${id}`, fields) : await api.post('/events', fields);
+        r = editing ? await api.patch(path, fields) : await api.post('/events', fields);
       }
       router.replace(`/event/${r.event.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.firstError() : `Could not ${editing ? 'save' : 'create'} — try again.`);
     } finally { setBusy(false); }
   };
-
-  const coverUri = cover?.uri ?? (!removeCover ? mediaUrl(existingCover) : undefined);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -110,17 +125,8 @@ export default function EventForm() {
         <View style={{ width: 24 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={pickCover}>
-          {coverUri
-            ? <Image source={{ uri: coverUri }} style={styles.photo} />
-            : <View style={[styles.photo, styles.photoPh]}><Text style={{ fontSize: 40 }}>🖼️</Text><Text style={styles.photoHint}>Add a cover photo</Text></View>}
-        </Pressable>
-        {editing && existingCover && !cover && (
-          <Pressable onPress={() => setRemoveCover(v => !v)} hitSlop={8}>
-            <Text style={styles.removeCover}>{removeCover ? '↩ Keep current cover' : '🗑 Remove cover photo'}</Text>
-          </Pressable>
-        )}
         <Card style={{ gap: 12 }}>
+          <MediaEditor items={photos} onItems={setPhotos} video={coverVideo} onVideo={setCoverVideo} />
           <View style={{ gap: 6 }}>
             <Label required>Event title</Label>
             <Input placeholder="e.g. Campus Open Mic" value={title} onChangeText={setTitle} maxLength={160} />

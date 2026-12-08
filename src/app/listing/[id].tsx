@@ -1,10 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useCachedResource } from '@/lib/cache';
 import { Avatar, Button, Card, useToast } from '@/components/ui';
+import { MediaGallery } from '@/components/MediaSlideshow';
 import { Colors, Radius } from '@/constants/theme';
 
 export default function ListingDetail() {
@@ -25,6 +26,21 @@ export default function ListingDetail() {
     // Open the thread with an inquiry about this listing already sent.
     await api.post(`/chat/${r.id}`, { body: `Hi! Is "${l.title}" still available?` }).catch(() => {});
     router.push(`/chat/${r.id}`);
+  };
+  const destroy = () => {
+    Alert.alert('Delete listing?', 'This permanently deletes the listing and its media.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive', onPress: async () => {
+          try {
+            await api.del(`/listings/${id}`);
+            router.replace('/(tabs)/home');
+          } catch {
+            Alert.alert('Could not delete', 'Check your connection and try again.');
+          }
+        },
+      },
+    ]);
   };
 
   if (!l) {
@@ -53,8 +69,8 @@ export default function ListingDetail() {
       )}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <Card style={{ padding: 0, overflow: 'hidden' }}>
-          {l.photo
-            ? <Image source={{ uri: l.photo }} style={{ width: '100%', height: 230 }} />
+          {(l.cover_video || l.photo || (l.images ?? []).length)
+            ? <MediaGallery images={l.images ?? [l.photo]} video={l.cover_video} height={250} />
             : <View style={{ height: 180, backgroundColor: Colors.tealLight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 44 }}>🛍</Text></View>}
           <View style={{ padding: 16, gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -81,7 +97,10 @@ export default function ListingDetail() {
         )}
         {!l.is_mine && !l.is_sold && <Button title="Message seller" onPress={dm} />}
         {!!l.is_mine && (
-          <Button title="✏️ Edit listing" kind="cream" onPress={() => router.push(`/sell/new?id=${l.id}`)} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><Button title="✏️ Edit listing" kind="cream" onPress={() => router.push(`/sell/new?id=${l.id}`)} /></View>
+            <View style={{ flex: 1 }}><Button title="🗑 Delete" kind="cream" onPress={destroy} /></View>
+          </View>
         )}
       </ScrollView>
       {toastNode}

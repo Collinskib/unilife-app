@@ -1,16 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { useCachedResource } from '@/lib/cache';
 import { Button, Card } from '@/components/ui';
+import { MediaGallery } from '@/components/MediaSlideshow';
 import { Colors, Radius } from '@/constants/theme';
 
 export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user } = useAuth();
   const router = useRouter();
   const res = useCachedResource<any>(`/events/${id}`);
   const e = res.data;
@@ -23,6 +22,21 @@ export default function EventDetail() {
   const save = async () => {
     const r = await api.post(`/events/${id}/save`);
     setE((p: any) => (p ? { ...p, status: r.status } : p));
+  };
+  const destroy = () => {
+    Alert.alert('Delete event?', 'This permanently deletes the event and its media. Attendees will be notified.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive', onPress: async () => {
+          try {
+            await api.del(`/events/${id}`);
+            router.replace('/(tabs)/home');
+          } catch {
+            Alert.alert('Could not delete', 'Check your connection and try again.');
+          }
+        },
+      },
+    ]);
   };
 
   if (!e) {
@@ -51,8 +65,8 @@ export default function EventDetail() {
       )}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <Card style={{ padding: 0, overflow: 'hidden' }}>
-          {e.cover
-            ? <Image source={{ uri: e.cover }} style={{ width: '100%', height: 200 }} />
+          {(e.cover_video || e.cover || (e.images ?? []).length)
+            ? <MediaGallery images={e.images ?? [e.cover]} video={e.cover_video} height={230} />
             : <View style={{ height: 160, backgroundColor: Colors.tealLight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 44 }}>📅</Text></View>}
           <View style={{ padding: 16, gap: 8 }}>
             <View style={styles.catPill}><Text style={styles.catPillText}>{e.category}</Text></View>
@@ -68,7 +82,12 @@ export default function EventDetail() {
           <Button title={e.status === 'going' ? 'Joined ✓' : 'Join'} onPress={() => rsvp('going')} />
           <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} kind="cream" onPress={() => rsvp('interested')} />
         </View>
-        {e.is_mine && <Button title="✏️ Edit event" kind="cream" onPress={() => router.push(`/event/new?id=${e.id}`)} />}
+        {e.is_mine && (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><Button title="✏️ Edit event" kind="cream" onPress={() => router.push(`/event/new?id=${e.id}`)} /></View>
+            <View style={{ flex: 1 }}><Button title="🗑 Delete" kind="cream" onPress={destroy} /></View>
+          </View>
+        )}
         <Button title="💬 Event group chat" kind="cream" onPress={() => router.push(`/event-chat/${e.id}`)} />
       </ScrollView>
     </SafeAreaView>

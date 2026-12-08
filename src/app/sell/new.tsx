@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, apiUploadField, ApiError } from '@/lib/api';
-import { pickImageAsset } from '@/lib/pickImage';
+import { api, apiUploadFiles, ApiError, mediaUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Button, Card, Input } from '@/components/ui';
+import { CoverVideoValue, GalleryItem, MediaEditor } from '@/components/MediaEditor';
 import { Colors, Radius } from '@/constants/theme';
 
 const PRODUCT_CATS = ['Electronics', 'Books', 'Fashion', 'Accommodation', 'Furniture', 'Student services', 'Food', 'Other'];
@@ -40,8 +40,9 @@ export default function NewListing() {
   const [negotiable, setNegotiable] = useState(false);
   const [pickup, setPickup] = useState('');
   const [description, setDescription] = useState('');
-  const [photo, setPhoto] = useState<{ uri: string; name: string; type: string } | null>(null);
-  const [existingPhoto, setExistingPhoto] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<GalleryItem[]>([]);
+  const [coverVideo, setCoverVideo] = useState<CoverVideoValue>(null);
+  const [originalVideo, setOriginalVideo] = useState<string | null>(null);
   const [unis, setUnis] = useState<any[]>([]);
   const [uniId, setUniId] = useState<number | null>(() => (user as any)?.university_id ?? user?.university?.id ?? null);
   const [busy, setBusy] = useState(false);
@@ -54,31 +55,43 @@ export default function NewListing() {
   React.useEffect(() => {
     if (!editing) return;
     api.get(`/listings/${params.id}`).then((l: any) => {
-      if (['service', 'housing', 'product'].includes(l.type)) setType(l.type);
+      const loadedType = ['service', 'housing', 'product'].includes(l.type) ? l.type : 'product';
+      const loadedUnits = loadedType === 'service' ? SERVICE_UNITS : loadedType === 'housing' ? HOUSING_UNITS : [];
+      const loadedCategories = loadedType === 'service' ? SERVICE_CATS : loadedType === 'housing' ? HOUSING_CATS : PRODUCT_CATS;
+      setType(loadedType);
       setTitle(l.title ?? '');
       setPrice(l.price != null ? String(l.price) : '');
-      if (l.price_unit && units.includes(l.price_unit)) setPriceUnit(l.price_unit);
-      if (categories.includes(l.category)) setCategory(l.category);
+      if (l.price_unit && loadedUnits.includes(l.price_unit)) setPriceUnit(l.price_unit);
+      if (loadedCategories.includes(l.category)) setCategory(l.category);
       if (l.condition === 'new' || l.condition === 'used') setCondition(l.condition);
       setNegotiable(!!l.negotiable);
       setPickup(l.pickup_location ?? '');
       setDescription(l.description ?? '');
       if (l.university_id) setUniId(l.university_id);
-      setExistingPhoto(l.photo ?? null);
+      const paths = Array.isArray(l.image_paths) ? l.image_paths : [];
+      const urls = Array.isArray(l.images) ? l.images : [];
+      setPhotos(paths.map((path: string, index: number) => ({
+        key: `existing:${index}`, kind: 'existing' as const,
+        uri: mediaUrl(urls[index] ?? l.photo) ?? '', path, cover: index === 0,
+      })).filter((x: GalleryItem) => x.uri));
+      setOriginalVideo(l.cover_video ?? null);
+      setCoverVideo(l.cover_video ? { uri: mediaUrl(l.cover_video) ?? l.cover_video, removed: false } : null);
     }).catch(() => setError('Could not load listing.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
-
-  const pickPhoto = async () => {
-    const a = await pickImageAsset('library');
-    if (!a) return;
-    setPhoto({ uri: a.uri, name: a.fileName ?? 'photo.jpg', type: a.mimeType ?? 'image/jpeg' });
-  };
 
   const submit = async () => {
     if (!title.trim() || !price.trim()) { setError('Title and price are required.'); return; }
     if (!uniId) { setError('Pick the university.'); return; }
     setBusy(true); setError('');
+
+    const newPhotos = photos.filter(x => x.kind === 'new' && x.file);
+    const coverItem = photos.find(x => x.cover) ?? photos[0];
+    const coverKey = coverItem
+      ? coverItem.kind === 'existing'
+        ? coverItem.key
+        : `new:${newPhotos.indexOf(coverItem)}`
+      : '';
     const fields: Record<string, any> = {
       title: title.trim(), description: description.trim() || undefined,
       price: price.trim(), negotiable: negotiable ? '1' : '0',
@@ -86,16 +99,26 @@ export default function NewListing() {
       price_unit: isProduct ? undefined : priceUnit,
       pickup_location: pickup.trim() || undefined,
       university_id: String(uniId),
+      kept_images: photos.filter(x => x.kind === 'existing' && x.path).map(x => x.path),
+      cover_key: coverKey,
+      gallery_touched: '1',
     };
     if (!editing) fields.type = type;
+    if (coverVideo?.file) fields.cover_video_duration = String(coverVideo.duration ?? 0);
+    if (editing && originalVideo && !coverVideo) fields.remove_cover_video = '1';
+
+    const files = newPhotos.map(x => ({ field: 'images[]', file: x.file! }));
+    if (coverVideo?.file) files.push({ field: 'cover_video', file: coverVideo.file });
+
     try {
       const path = editing ? `/listings/${params.id}` : '/listings';
-      if (editing) fields._method = 'PATCH';
-      const r = photo
-        ? await apiUploadField(path, photo, 'images[]', fields, 'POST')
-        : editing
-          ? await api.patch(path, { ...fields, negotiable })
-          : await api.post(path, { ...fields, negotiable });
+      let r;
+      if (files.length) {
+        if (editing) fields._method = 'PATCH';
+        r = await apiUploadFiles(path, files, fields);
+      } else {
+        r = editing ? await api.patch(path, { ...fields, negotiable }) : await api.post(path, { ...fields, negotiable });
+      }
       router.replace(`/listing/${r.listing.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.firstError() : `Could not ${editing ? 'save' : 'publish'} — try again.`);
@@ -110,12 +133,8 @@ export default function NewListing() {
         <View style={{ width: 24 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={pickPhoto}>
-          {photo || existingPhoto
-            ? <Image source={{ uri: photo?.uri ?? existingPhoto! }} style={styles.photo} />
-            : <View style={[styles.photo, styles.photoPh]}><Text style={{ fontSize: 40 }}>📷</Text><Text style={styles.photoHint}>Add a photo</Text></View>}
-        </Pressable>
         <Card style={{ gap: 12 }}>
+          <MediaEditor items={photos} onItems={setPhotos} video={coverVideo} onVideo={setCoverVideo} />
           <Input placeholder={t.title} value={title} onChangeText={setTitle} maxLength={160} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Input placeholder={type === 'housing' ? 'Rent / price (KSh)' : 'Price (KSh)'} value={price} onChangeText={setPrice} keyboardType="numeric" style={{ flex: 1 }} />
