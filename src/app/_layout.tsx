@@ -1,10 +1,13 @@
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { setupNotificationResponses } from '@/lib/push';
+import { setupNotificationResponses } from '@/lib/notifications';
+import { setActivePathname } from '@/lib/inAppMessages';
 import { maybePromptStoreUpdate } from '@/lib/storeUpdate';
+import InAppMessageToast from '@/components/InAppMessageToast';
 import { Colors } from '@/constants/theme';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -19,7 +22,7 @@ function Guard() {
     const onAuthScreen = segments[0] === 'login' || segments[0] === 'register';
     if (!user && !onAuthScreen) router.replace('/login');
     else if (user && onAuthScreen) router.replace('/(tabs)/home');
-  }, [user, ready, segments]);
+  }, [user, ready, segments, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.teal } }}>
@@ -39,15 +42,27 @@ function Guard() {
   );
 }
 
+function NotificationSurface() {
+  const pathname = usePathname();
+  useEffect(() => {
+    setActivePathname(pathname);
+  }, [pathname]);
+  return <InAppMessageToast />;
+}
+
 export default function RootLayout() {
   useEffect(() => {
-    setupNotificationResponses();
+    const cleanupNotifications = setupNotificationResponses();
     maybePromptStoreUpdate();
+    return cleanupNotifications;
   }, []);
   return (
-    <AuthProvider>
-      <StatusBar barStyle="light-content" />
-      <Guard />
-    </AuthProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AuthProvider>
+        <StatusBar barStyle="light-content" />
+        <Guard />
+        <NotificationSurface />
+      </AuthProvider>
+    </GestureHandlerRootView>
   );
 }

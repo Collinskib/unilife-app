@@ -9,6 +9,7 @@ import * as Haptics from 'expo-haptics';
 // Curves: ease-out for entrances, iOS sheet curve for morphs. Springs use
 // Reanimated 4's duration/dampingRatio form.
 export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
 export const SPRING_SETTLE = { duration: 400, dampingRatio: 1 };
 export const SPRING_SNAP = { duration: 400, dampingRatio: 0.8 };
 export const SPRING_PRESS = { duration: 150, dampingRatio: 1 };
