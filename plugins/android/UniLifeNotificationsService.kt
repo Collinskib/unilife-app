@@ -121,15 +121,16 @@ class UniLifeNotificationsService : NotificationsService() {
 
       if (sent) {
         Log.d(TAG, "Native quick reply sent")
+        cancelOriginalNotification(context, notificationIdentifier, chatId)
+        cancelReplyStatus(context, chatId)
+        showReplySent(context, chatId, senderName)
         // Read acknowledgement is best-effort, matching the in-app quick-reply path.
         postChatJson(
           chatId = chatId,
           token = token,
           payload = JSONObject().put("do", "read"),
+          timeoutMs = 2_000,
         )
-        cancelOriginalNotification(context, notificationIdentifier, chatId)
-        cancelReplyStatus(context, chatId)
-        showReplySent(context, chatId, senderName)
       } else {
         cancelOriginalNotification(context, notificationIdentifier, chatId)
         showReplyError(context, chatId, senderName, replyBody)
@@ -143,27 +144,28 @@ class UniLifeNotificationsService : NotificationsService() {
     }
   }
 
-  private fun postChatJson(chatId: String, token: String?, payload: JSONObject): Boolean {
+  private fun postChatJson(chatId: String, token: String?, payload: JSONObject, timeoutMs: Int = 6_000): Boolean {
     if (token.isNullOrBlank()) return false
 
     var connection: HttpURLConnection? = null
     return try {
       val encodedChatId = android.net.Uri.encode(chatId)
-      connection = (URL("$API_BASE/chat/$encodedChatId").openConnection() as HttpURLConnection).apply {
+      val urlConnection = (URL("$API_BASE/chat/$encodedChatId").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
-        connectTimeout = 8_000
-        readTimeout = 8_000
+        connectTimeout = timeoutMs
+        readTimeout = timeoutMs
         doOutput = true
         setRequestProperty("Accept", "application/json")
         setRequestProperty("Content-Type", "application/json")
         setRequestProperty("Authorization", "Bearer $token")
       }
+      connection = urlConnection
 
-      connection.outputStream.use { output ->
+      urlConnection.outputStream.use { output ->
         output.write(payload.toString().toByteArray(Charsets.UTF_8))
       }
 
-      connection.responseCode in 200..299
+      urlConnection.responseCode in 200..299
     } catch (error: Exception) {
       Log.w(TAG, "Chat reply request failed", error)
       false
@@ -187,7 +189,7 @@ class UniLifeNotificationsService : NotificationsService() {
         database = SQLiteDatabase.openDatabase(
           file.absolutePath,
           null,
-          SQLiteDatabase.OPEN_READONLY,
+          SQLiteDatabase.OPEN_READWRITE,
         )
         database.rawQuery(
           "SELECT `value` FROM `${location.tableName}` WHERE `key` = ? LIMIT 1",
@@ -220,7 +222,7 @@ class UniLifeNotificationsService : NotificationsService() {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       val group = "chat-$chatId"
-      val systemNotifications = context.getSystemService(NotificationManager::class.java)
+      val systemNotifications = context.getSystemService(NotificationManager::class.java) ?: return
       val hasRemainingChild = systemNotifications.activeNotifications.any { statusBarNotification ->
         statusBarNotification.tag != notificationIdentifier &&
           statusBarNotification.notification.group == group &&
@@ -238,7 +240,7 @@ class UniLifeNotificationsService : NotificationsService() {
   private fun ensureReplyStatusChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
 
-    val manager = context.getSystemService(NotificationManager::class.java)
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val channel = NotificationChannel(
       REPLY_STATUS_CHANNEL,
       "Reply status",
