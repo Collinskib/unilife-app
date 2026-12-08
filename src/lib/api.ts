@@ -7,11 +7,20 @@ import * as FileSystem from 'expo-file-system/legacy';
 export const API_BASE = 'https://unilife.co.ke';
 
 const TOKEN_KEY = 'unilife.token';
+const NATIVE_TOKEN_FILE = `${FileSystem.documentDirectory}unilife.auth-token`;
 let cachedToken: string | null = null;
+
+async function persistTokenForNative(token: string | null) {
+  try {
+    if (token) await FileSystem.writeAsStringAsync(NATIVE_TOKEN_FILE, token);
+    else await FileSystem.deleteAsync(NATIVE_TOKEN_FILE, { idempotent: true });
+  } catch {}
+}
 
 export async function getToken(): Promise<string | null> {
   if (cachedToken) return cachedToken;
   cachedToken = await AsyncStorage.getItem(TOKEN_KEY);
+  if (cachedToken) void persistTokenForNative(cachedToken);
   return cachedToken;
 }
 
@@ -19,6 +28,7 @@ export async function setToken(token: string | null) {
   cachedToken = token;
   if (token) await AsyncStorage.setItem(TOKEN_KEY, token);
   else await AsyncStorage.removeItem(TOKEN_KEY);
+  await persistTokenForNative(token);
 }
 
 export class ApiError extends Error {

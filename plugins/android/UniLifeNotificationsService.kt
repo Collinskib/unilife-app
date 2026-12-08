@@ -15,6 +15,7 @@ import expo.modules.notifications.notifications.model.TextInputNotificationRespo
 import expo.modules.notifications.service.NotificationsService
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.io.File
 import java.net.URL
 import java.util.Collections
 
@@ -175,6 +176,8 @@ class UniLifeNotificationsService : NotificationsService() {
   }
 
   private fun readAuthToken(context: Context): String? {
+    readNativeTokenFile(context)?.let { return it }
+
     val locations = listOf(
       StorageLocation(databaseName = "RKStorage", tableName = "catalystLocalStorage"),
       StorageLocation(databaseName = "AsyncStorage", tableName = "Storage"),
@@ -208,6 +211,16 @@ class UniLifeNotificationsService : NotificationsService() {
     }
 
     return null
+  }
+
+  private fun readNativeTokenFile(context: Context): String? {
+    return try {
+      val token = File(context.filesDir, "unilife.auth-token").takeIf { it.exists() }?.readText()?.trim()
+      token?.takeIf { it.isNotEmpty() }
+    } catch (error: Exception) {
+      Log.w(TAG, "Could not read native auth token file", error)
+      null
+    }
   }
 
   private fun cancelOriginalNotification(
