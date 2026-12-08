@@ -38,10 +38,6 @@ function withNativeQuickReply(config) {
           $: { 'android:priority': '1000' },
           action: [
             notificationAction('expo.modules.notifications.NOTIFICATION_EVENT'),
-            notificationAction('android.intent.action.BOOT_COMPLETED'),
-            notificationAction('android.intent.action.REBOOT'),
-            notificationAction('android.intent.action.QUICKBOOT_POWERON'),
-            notificationAction('com.htc.intent.action.QUICKBOOT_POWERON'),
           ],
         },
       ],
