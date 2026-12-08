@@ -278,6 +278,7 @@ if (!TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {
     async ({ data, error }) => {
       if (error) return Notifications.BackgroundNotificationTaskResult.Failed;
       try {
+        await configureNotificationInfrastructure();
         if (data && typeof data === 'object' && 'actionIdentifier' in data) {
           await handleNotificationResponse(data as Notifications.NotificationResponse, {
             waitForStatusClear: true,
