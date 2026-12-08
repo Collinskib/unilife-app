@@ -1,5 +1,6 @@
 // UniLife API client — talks to the Laravel backend with a Sanctum bearer token.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File as ExpoFile } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 
 // Point this at wherever the Laravel app is reachable. On a real device use the
@@ -119,6 +120,40 @@ export async function apiUploadField(
   }
   const data = (() => { try { return JSON.parse(res.body); } catch { return {}; } })();
   if (res.status < 200 || res.status >= 300) throw new ApiError(res.status, data);
+  return data;
+}
+
+
+// Multi-file multipart upload for event/listing galleries. Expo's fetch
+// multipart path expects real File/Blob objects rather than React Native's
+// legacy `{ uri, name, type }` objects; scalars are appended directly and
+// arrays as PHP-style `name[]`.
+export async function apiUploadFiles(
+  path: string,
+  files: { field: string; file: { uri: string; name: string; type: string } }[],
+  fields: Record<string, any> = {},
+): Promise<any> {
+  const token = await getToken();
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined || value === null || value === '') continue;
+    if (Array.isArray(value)) value.forEach(v => form.append(`${key}[]`, String(v)));
+    else form.append(key, String(value));
+  }
+  for (const item of files) {
+    form.append(item.field, new ExpoFile(item.file.uri) as any);
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { method: 'POST', headers, body: form });
+  } catch {
+    throw new ApiError(0, { message: 'Network error — check your connection.' });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 

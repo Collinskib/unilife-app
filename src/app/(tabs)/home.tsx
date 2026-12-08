@@ -9,6 +9,7 @@ import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, FeedSkeleton, Header, Input, SaveHeart, useToast, VerifyBanner } from '@/components/ui';
 import { haptic, PressableScale } from '@/components/motion';
+import { MediaSlideshow } from '@/components/MediaSlideshow';
 import { Colors, Radius, Shadows } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -46,15 +47,14 @@ export default function Home() {
   const params = useLocalSearchParams<{ seg?: string; sell?: string; cat?: string }>();
 
   // Deep links from the side menu: ?seg=People, ?seg=Sell&sell=housing, ?cat=…
-  React.useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (params.seg === 'Events' || params.seg === 'People' || params.seg === 'Sell') {
       setTab(params.seg);
       setCat(null); setMonth(null);
       if (params.sell) setSellType(params.sell);
       if (params.cat) setCat(params.cat);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.seg, params.sell, params.cat]);
+  }, [params.seg, params.sell, params.cat]));
 
   const load = useCallback(async (search = q) => {
     try {
@@ -150,8 +150,8 @@ export default function Home() {
   const eventCard = ({ item: e }: { item: any }) => (
     <Card style={styles.evCard}>
       <Pressable onPress={() => router.push(`/event/${e.id}`)} style={styles.evMedia}>
-        {e.cover
-          ? <Image source={{ uri: e.cover }} style={styles.evCover} />
+        {(e.cover_video || e.cover || (e.images ?? []).length)
+          ? <MediaSlideshow images={e.images ?? [e.cover]} video={e.cover_video} style={styles.evCover} />
           : <View style={[styles.evCover, styles.evCoverPh]}><Text style={{ fontSize: 44 }}>🎉</Text></View>}
         <View style={styles.catPill}><Text style={styles.catPillText}>{e.category}</Text></View>
         <SaveHeart saved={e.status === 'saved'} onPress={() => saveEvent(e)} style={styles.heartOverlay} />
@@ -204,8 +204,8 @@ export default function Home() {
     <PressableScale onPress={() => router.push(`/listing/${l.id}`)}>
       <Card style={styles.splitCard}>
         <View style={styles.splitMedia}>
-          {l.photo
-            ? <Image source={{ uri: l.photo }} style={styles.splitImg} />
+          {(l.cover_video || l.photo || (l.images ?? []).length)
+            ? <MediaSlideshow images={l.images ?? [l.photo]} video={l.cover_video} style={styles.splitImg} />
             : <View style={[styles.splitImg, styles.listCoverPh]}><Text style={{ fontSize: 40 }}>🛍️</Text></View>}
           <SaveHeart saved={!!l.saved} onPress={() => saveListing(l)} style={styles.heartOverlay} size={17} />
         </View>
