@@ -126,12 +126,18 @@ class UniLifeNotificationsService : NotificationsService() {
         cancelReplyStatus(context, chatId)
         showReplySent(context, chatId, senderName)
         // Read acknowledgement is best-effort, matching the in-app quick-reply path.
-        postChatJson(
+        val readAcknowledged = postChatJson(
           chatId = chatId,
           token = token,
           payload = JSONObject().put("do", "read"),
-          timeoutMs = 2_000,
+        ) || postChatJson(
+          chatId = chatId,
+          token = token,
+          payload = JSONObject().put("do", "read"),
         )
+        if (!readAcknowledged) {
+          Log.d(TAG, "Read acknowledgement failed after native quick reply")
+        }
       } else {
         cancelOriginalNotification(context, notificationIdentifier, chatId)
         showReplyError(context, chatId, senderName, replyBody)
