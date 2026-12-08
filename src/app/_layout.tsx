@@ -20,7 +20,8 @@ function Guard() {
   useEffect(() => {
     if (!ready) return;
     const onAuthScreen = segments[0] === 'login' || segments[0] === 'register';
-    if (!user && !onAuthScreen) router.replace('/login');
+    const onPublicScreen = onAuthScreen || segments[0] === 'auth';
+    if (!user && !onPublicScreen) router.replace('/login');
     else if (user && onAuthScreen) router.replace('/(tabs)/home');
   }, [user, ready, segments, router]);
 
