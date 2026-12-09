@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate, interpolateColor, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
 } from 'react-native-reanimated';
@@ -54,7 +54,7 @@ function TabGlyph({ routeName, focused }: { routeName: string; focused: boolean 
         <AnimatedPath
           d={ICONS[routeName] ?? ''}
           animatedProps={strokeProps}
-          strokeWidth={1.7}
+          strokeWidth={1.9}
           strokeLinecap="round"
           strokeLinejoin="round"
         />

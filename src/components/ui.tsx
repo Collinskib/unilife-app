@@ -5,9 +5,10 @@ import {
   TextInput, TextInputProps, View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
-  Easing, SharedValue, interpolate, useAnimatedStyle, useSharedValue,
+  Easing, SharedValue, interpolate, interpolateColor, useAnimatedStyle, useSharedValue,
   withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { api } from '@/lib/api';
@@ -46,13 +47,18 @@ export function Logo({ size = 30 }: { size?: number }) {
 }
 
 // ---- avatar ----
-export function Avatar({ uri, name, size = 44 }: { uri?: string | null; name?: string; size?: number }) {
+export function Avatar({ uri, name, size = 44, ring = false, style }: {
+  uri?: string | null; name?: string; size?: number; ring?: boolean; style?: any;
+}) {
   const initials = (name ?? '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  if (uri) return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
+  const frame = { width: size, height: size, borderRadius: size / 2 };
+  const ringStyle = ring ? { borderWidth: 2, borderColor: Colors.gold } : null;
+  if (uri) return <Image source={{ uri }} style={[frame, ringStyle, style]} />;
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center' }}>
+    <LinearGradient colors={['#FFE083', Colors.gold, Colors.goldDark]} start={{ x: 0.15, y: 0 }} end={{ x: 0.9, y: 1 }}
+      style={[frame, ringStyle, style, { alignItems: 'center', justifyContent: 'center' }]}>
       <Text style={{ color: Colors.tealDeep, fontWeight: '800', fontSize: size * 0.36 }}>{initials}</Text>
-    </View>
+    </LinearGradient>
   );
 }
 
@@ -185,10 +191,16 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
 // the active label on the UI thread; no crossfade, no snap.
 const SEG_ICONS: Record<string, string> = { events: '📅', people: '👥', sell: '🏷️' };
 const SEG_SLIDE = { damping: 18, stiffness: 200 };
+const SEG_PAD = 4;
+const SEG_DIVIDER_W = 1;
 
 // Icon pop — the glyph of the newly active segment punches up to 1.25x and
 // springs back, once per selection.
-function SegItem({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+function SegItem({ label, active, index, pillX, pillW, onPress }: {
+  label: string; active: boolean; index: number;
+  pillX: SharedValue<number>; pillW: SharedValue<number>;
+  onPress: () => void;
+}) {
   const pop = useSharedValue(1);
   useEffect(() => {
     if (active) {
@@ -197,13 +209,27 @@ function SegItem({ label, active, onPress }: { label: string; active: boolean; o
     }
   }, [active, pop]);
   const iconAnim = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
+  const textAnim = useAnimatedStyle(() => {
+    const itemW = pillW.get();
+    if (!itemW) return {};
+    const itemStart = SEG_PAD + index * (itemW + SEG_DIVIDER_W);
+    const prox = 1 - Math.min(Math.abs(pillX.get() - itemStart) / itemW, 1);
+    return { color: interpolateColor(prox, [0, 1], ['rgba(247,244,232,0.7)', Colors.ink]) };
+  });
+  const iconColorAnim = useAnimatedStyle(() => {
+    const itemW = pillW.get();
+    if (!itemW) return { opacity: 0.55 };
+    const itemStart = SEG_PAD + index * (itemW + SEG_DIVIDER_W);
+    const prox = 1 - Math.min(Math.abs(pillX.get() - itemStart) / itemW, 1);
+    return { opacity: interpolate(prox, [0, 1], [0.55, 1]) };
+  });
   return (
     <Pressable onPress={onPress} style={styles.segItem}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
         {!!SEG_ICONS[label.toLowerCase()] && (
-          <Animated.Text style={[{ fontSize: 13 }, iconAnim]}>{SEG_ICONS[label.toLowerCase()]}</Animated.Text>
+          <Animated.Text style={[{ fontSize: 13 }, iconAnim, iconColorAnim]}>{SEG_ICONS[label.toLowerCase()]}</Animated.Text>
         )}
-        <Text style={[styles.segText, active && styles.segTextOn]}>{label}</Text>
+        <Animated.Text style={[styles.segText, textAnim]}>{label}</Animated.Text>
       </View>
     </Pressable>
   );
@@ -227,8 +253,8 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
 
   useEffect(() => {
     if (!w) return;
-    const itemW = (w - 8) / options.length;
-    ox.set(withSpring(4 + idx * itemW, SEG_SLIDE));
+    const itemW = (w - SEG_PAD * 2 - SEG_DIVIDER_W * (options.length - 1)) / options.length;
+    ox.set(withSpring(SEG_PAD + idx * (itemW + SEG_DIVIDER_W), SEG_SLIDE));
     ow.set(withSpring(itemW, SEG_SLIDE));
     ready.set(withSpring(1, SPRING_SNAP));
   }, [idx, w, options.length, ox, ow, ready]);
@@ -241,13 +267,13 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
 
   return (
     <View style={styles.segWrap} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
-      <Animated.View pointerEvents="none" style={[styles.segPill, pill]} />
+      <Animated.View pointerEvents="none" style={[styles.segPill, pill]}><View style={styles.segPillSheen} /></Animated.View>
       {options.map((o, i) => {
         const active = o === value;
         return (
           <React.Fragment key={o}>
             {i > 0 && <SegDivider hidden={idx === i - 1 || idx === i} />}
-            <SegItem label={o} active={active}
+            <SegItem label={o} active={active} index={i} pillX={ox} pillW={ow}
               onPress={() => { if (o !== value) { haptic.light(); onChange(o); } }} />
           </React.Fragment>
         );
@@ -267,12 +293,13 @@ function fetchUnis(): Promise<any[]> {
   return unisCache;
 }
 
-export function Header({ user, uni, seg, onBell, scrollY }: {
+export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }: {
   user?: { id?: number; name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
   seg?: { options: string[]; value: string; onChange: (v: string) => void };
   onBell?: () => void;
   scrollY?: SharedValue<number>;
+  campusPicker?: boolean;
 }) {
   const campus = useCampus();
   const router = useRouter();
@@ -310,8 +337,8 @@ export function Header({ user, uni, seg, onBell, scrollY }: {
 
   return (
     <View style={styles.header}>
-      <BlurView intensity={30} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,48,46,0.35)' }]} />
+      <BlurView intensity={42} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,48,46,0.22)' }]} />
       <Animated.View style={rowAnim}>
       <View style={styles.headerRow}>
         <Pressable onPress={() => setSideOpen(true)} hitSlop={10} style={styles.burger} accessibilityLabel="Open menu">
@@ -327,19 +354,23 @@ export function Header({ user, uni, seg, onBell, scrollY }: {
         </Pressable>
       </View>
       </Animated.View>
+      {(campusPicker || seg) && (
       <Animated.View style={[{ overflow: 'hidden' }, subAnim]}>
         {/* measure the inner wrapper, not the collapsing outer view — the
             outer starts at height 0, so measuring it would keep it at 0
             forever and the campus pill + segmented row would never show */}
-        <View style={{ paddingTop: 12, gap: 12 }}
+        <View style={{ paddingTop: 12, paddingBottom: 12, gap: 12 }}
           onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
+        {campusPicker && (
         <Pressable style={styles.uniPill} onPress={openPicker}>
           <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
           <Text style={[styles.uniPillChevron, { transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }]}>▾</Text>
         </Pressable>
+        )}
         {seg && <Segmented {...seg} />}
         </View>
       </Animated.View>
+      )}
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <View style={styles.sheetOverlay}>
@@ -544,7 +575,8 @@ const styles = StyleSheet.create({
   card: { backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 14, ...Shadows.card, borderWidth: Hairline, borderColor: 'rgba(26,46,44,0.06)' },
   segWrap: { flexDirection: 'row', position: 'relative', alignItems: 'center', backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.15)', borderRadius: Radius.pill, padding: 4 },
   segDivider: { width: 1, alignSelf: 'stretch', marginVertical: 6, backgroundColor: 'rgba(247,244,232,0.20)' },
-  segPill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: Radius.pill, backgroundColor: Colors.gold, ...Shadows.glowGold },
+  segPill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: Radius.pill, backgroundColor: Colors.gold, overflow: 'hidden', ...Shadows.glowGold },
+  segPillSheen: { position: 'absolute', top: 1, left: 10, right: 10, height: 1, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.48)' },
   segItem: { flex: 1, paddingVertical: 8, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
   segText: { color: 'rgba(247,244,232,0.7)', fontWeight: '700', fontSize: 13 },
   segTextOn: { color: Colors.ink },

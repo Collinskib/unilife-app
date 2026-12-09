@@ -1,15 +1,16 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeInDown, useAnimatedScrollHandler, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
 import { useCampus } from '@/lib/campus';
-import { Avatar, Button, Card, Empty, FeedSkeleton, Header, Input, SaveHeart, useToast, VerifyBanner } from '@/components/ui';
-import { haptic, PressableScale } from '@/components/motion';
+import { Avatar, Button, Card, Empty, FeedSkeleton, Header, SaveHeart, useToast, VerifyBanner } from '@/components/ui';
+import { haptic, PressableScale, EASE_OUT, SPRING_SNAP } from '@/components/motion';
 import { MediaSlideshow } from '@/components/MediaSlideshow';
+import { EdgeFadeScroll, FilterFab, GlassSearchBar, InterestTags, PeopleFilterSheet, PresenceDot, WaveButton } from '@/components/PeopleDiscovery';
 import { Colors, Radius, Shadows } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -42,7 +43,15 @@ export default function Home() {
   const [booted, setBooted] = useState(false);
   const [msgBusy, setMsgBusy] = useState<number | null>(null);
   const [inqBusy, setInqBusy] = useState<number | null>(null);
+  const [waveBusy, setWaveBusy] = useState<number | null>(null);
+  const [wavedIds, setWavedIds] = useState<number[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [headerInset, setHeaderInset] = useState(150);
+  const [courseFilter, setCourseFilter] = useState('');
+  const [yearFilter, setYearFilter] = useState<string | null>(null);
   const scrollY = useSharedValue(0);
+  const fabProgress = useSharedValue(1);
+  const previousScrollY = useSharedValue(0);
   const campus = useCampus();
   const params = useLocalSearchParams<{ seg?: string; sell?: string; cat?: string }>();
 
@@ -68,6 +77,8 @@ export default function Home() {
       };
       const peopleQs = new URLSearchParams(base);
       if (campus.id !== null) peopleQs.set('university_id', String(campus.id));
+      if (courseFilter) peopleQs.set('course', courseFilter);
+      if (yearFilter) peopleQs.set('year', yearFilter);
       const peQs = peopleQs.toString() ? `?${peopleQs.toString()}` : '';
       const listQs = new URLSearchParams(base);
       listQs.set('type', sellType);
@@ -86,7 +97,7 @@ export default function Home() {
       setEvents(ev); setPeople(pe); setListings(li); setFriends(fr); setSuggested(sg ?? []);
     } catch {}
     finally { setBooted(true); }
-  }, [q, campus.id, sellType]);
+  }, [q, campus.id, sellType, courseFilter, yearFilter]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
   React.useEffect(() => { cachePrune(); }, []);
@@ -123,6 +134,19 @@ export default function Home() {
       router.push(`/chat/${r.id}`);
     } catch {} finally { setMsgBusy(null); }
   };
+  const wave = async (p: any) => {
+    if (waveBusy !== null || wavedIds.includes(p.id)) return;
+    haptic.light();
+    setWaveBusy(p.id);
+    try {
+      const r = await api.post(`/people/${p.id}/dm`);
+      await api.post(`/chat/${r.id}`, { body: '👋' });
+      setWavedIds(ids => [...new Set([...ids, p.id])]);
+      toast(`Wave sent to ${String(p.name ?? 'them').split(' ')[0]}`);
+    } catch {
+      toast('Could not send the wave — try again.');
+    } finally { setWaveBusy(null); }
+  };
   const inquire = async (l: any) => {
     const sellerId = l.seller?.id;
     if (!sellerId || sellerId === user?.id || inqBusy !== null) return;
@@ -140,13 +164,28 @@ export default function Home() {
   };
 
   const refreshCtl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />;
+  const clearSearch = () => { setQ(''); load(''); };
   const searchBar = (
-    <View style={styles.searchRow}>
-      <Input style={{ flex: 1 }} placeholder={`Search ${tab.toLowerCase()}…`} value={q} onChangeText={setQ} onSubmitEditing={() => load(q)} returnKeyType="search" />
-      <Button title="Go" small onPress={() => load(q)} />
-    </View>
+    <GlassSearchBar
+      placeholder={`Search ${tab.toLowerCase()}…`}
+      value={q}
+      onChange={setQ}
+      onSubmit={() => load(q)}
+      onClear={clearSearch}
+    />
   );
-
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      const y = event.contentOffset.y;
+      scrollY.set(y);
+      if (y > previousScrollY.get() + 6 && y > 56) {
+        fabProgress.set(withTiming(0, { duration: 180, easing: EASE_OUT }));
+      } else if (y < previousScrollY.get() - 6 || y < 56) {
+        fabProgress.set(withSpring(1, SPRING_SNAP));
+      }
+      previousScrollY.set(y);
+    },
+  });
   const eventCard = ({ item: e }: { item: any }) => (
     <Card style={styles.evCard}>
       <Pressable onPress={() => router.push(`/event/${e.id}`)} style={styles.evMedia}>
@@ -175,19 +214,22 @@ export default function Home() {
     </Card>
   );
 
-  const personCard = ({ item: p }: { item: any }) => {
+  const personCard = ({ item: p, index }: { item: any; index: number }) => {
     const cover = p.cover_photo || p.avatar;
     return (
+      <Animated.View entering={FadeInDown.delay(200 + Math.min(index, 6) * 45).duration(280)}>
       <PressableScale onPress={() => router.push(`/person/${p.id}`)}>
-        <Card style={styles.splitCard}>
-          <View style={styles.splitMedia}>
+        <Card style={styles.personCard}>
+          <View style={styles.personMedia}>
             {cover
-              ? <Image source={{ uri: cover }} style={styles.splitImg} />
-              : <View style={[styles.splitImg, styles.splitPh]}><Text style={{ fontSize: 40, color: Colors.gold, fontWeight: '800' }}>{(p.name ?? '?')[0]}</Text></View>}
+              ? <Image source={{ uri: cover }} style={styles.personImg} resizeMode="cover" />
+              : <View style={[styles.personImg, styles.splitPh]}><Text style={styles.personInitial}>{(p.name ?? '?')[0]}</Text></View>}
+            {!!p.online && <PresenceDot style={styles.personPresence} />}
           </View>
-          <View style={styles.splitInfo}>
+          <View style={styles.personInfo}>
             <Text style={styles.splitName} numberOfLines={1}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
             <Text style={styles.splitDetail} numberOfLines={2}>{[p.course, p.year_of_study && `Year ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
+            <InterestTags value={p.interests} limit={3} />
             {!!p.fun_fact && <Text style={styles.splitFact} numberOfLines={2}>✧ {p.fun_fact}</Text>}
             <Text style={styles.splitUni} numberOfLines={1}>{p.university}</Text>
             <Pressable onPress={() => follow(p)} style={[styles.followBtn, p.following && { backgroundColor: Colors.teal }]}>
@@ -197,6 +239,7 @@ export default function Home() {
           </View>
         </Card>
       </PressableScale>
+      </Animated.View>
     );
   };
 
@@ -245,21 +288,24 @@ export default function Home() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} scrollY={scrollY} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); setMonth(null); } }} onBell={() => router.push('/notifications')} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <Animated.View style={{ flex: 1 }} entering={FadeInDown.duration(320)}>
-      <FlatList
+      <Animated.FlatList
         data={data}
         keyExtractor={x => String(x.id)}
         renderItem={renderItem}
         refreshControl={refreshCtl}
-        onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
+        onScroll={scrollHandler}
         scrollEventThrottle={16}
-        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 30 }}
+        contentContainerStyle={{ padding: 16, paddingTop: headerInset + 12, gap: 12, paddingBottom: tab === 'People' ? 96 : 30 }}
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
-            <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
-            {searchBar}
+            <Animated.View entering={FadeInDown.duration(260)}>
+              <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
+            </Animated.View>
+            <Animated.View entering={FadeInDown.delay(50).duration(260)}>
+              {searchBar}
+            </Animated.View>
             {tab === 'Sell' && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
                 {SELL_TYPES.map(t => (
@@ -301,13 +347,16 @@ export default function Home() {
               </View>
             )}
             {tab === 'People' && suggested.length > 0 && (
-              <View style={{ gap: 8, marginTop: 4 }}>
+              <Animated.View entering={FadeInDown.delay(100).duration(280)} style={{ gap: 8, marginTop: 4 }}>
                 <Text style={styles.friendsLabel}>People you may know</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 20 }}>
+                <EdgeFadeScroll contentContainerStyle={{ gap: 10 }}>
                   {suggested.map((p) => (
                     <Pressable key={p.id} onPress={() => router.push(`/person/${p.id}`)} style={styles.sugCard}>
                       <View style={styles.sugTop}>
-                        <Avatar uri={p.avatar} name={p.name} size={46} />
+                        <View style={styles.sugAvatarWrap}>
+                          <Avatar uri={p.avatar} name={p.name} size={46} ring />
+                          {!!p.online && <PresenceDot style={styles.sugPresence} />}
+                        </View>
                         <View style={{ flex: 1 }}>
                           <Text numberOfLines={1} style={styles.sugName}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
                           <Text numberOfLines={1} style={styles.sugCtx}>
@@ -315,34 +364,39 @@ export default function Home() {
                           </Text>
                         </View>
                       </View>
-                      <Pressable onPress={() => follow(p)} style={[styles.sugFollow, p.following && { backgroundColor: Colors.teal }]}>
-                        <Text style={[styles.sugFollowTxt, p.following && { color: Colors.gold }]}>{p.following ? 'Following' : 'Follow ›'}</Text>
-                      </Pressable>
+                      <View style={{ minHeight: 22 }}><InterestTags value={p.interests} compact limit={2} /></View>
+                      <View style={styles.sugActions}>
+                        <Pressable onPress={() => follow(p)} style={[styles.sugFollow, p.following && { backgroundColor: Colors.teal }]}>
+                          <Text style={[styles.sugFollowTxt, p.following && { color: Colors.gold }]}>{p.following ? 'Following' : 'Follow ›'}</Text>
+                        </Pressable>
+                        <WaveButton compact sent={wavedIds.includes(p.id)} busy={waveBusy === p.id} onPress={() => wave(p)} />
+                      </View>
                     </Pressable>
                   ))}
-                </ScrollView>
-              </View>
+                </EdgeFadeScroll>
+              </Animated.View>
             )}
             {tab === 'People' && friends.length > 0 && (
-              <View style={{ gap: 8, marginTop: 4 }}>
+              <Animated.View entering={FadeInDown.delay(150).duration(280)} style={{ gap: 8, marginTop: 4 }}>
                 <Text style={styles.friendsLabel}>Your people</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }}>
+                <EdgeFadeScroll contentContainerStyle={{ gap: 12 }}>
                   {friends.map((f) => (
                     <Pressable key={f.id} onPress={() => router.push(`/person/${f.id}`)} style={styles.friendChip}>
-                      <View>
-                        <Avatar uri={f.avatar} name={f.name} size={58} />
+                      <View style={styles.friendAvatarWrap}>
+                        <Avatar uri={f.avatar} name={f.name} size={58} ring />
+                        {!!f.online && <PresenceDot style={styles.friendPresence} />}
                         <Pressable onPress={() => message(f)} hitSlop={6} style={styles.msgBadge}>
                           <Text style={{ fontSize: 13 }}>{msgBusy === f.id ? '…' : '💬'}</Text>
                         </Pressable>
                       </View>
-                      <Text numberOfLines={1} style={styles.friendName}>{f.name.split(' ')[0]}</Text>
-                      {!!f.fun_fact && (
-                        <Text numberOfLines={2} style={styles.friendFact}>“{f.fun_fact}”</Text>
-                      )}
+                      <View style={styles.friendTextBox}>
+                        <Text numberOfLines={1} style={styles.friendName}>{f.name.split(' ')[0]}</Text>
+                        <Text numberOfLines={1} style={styles.friendFact}>{f.fun_fact ? `“${f.fun_fact}”` : ' '}</Text>
+                      </View>
                     </Pressable>
                   ))}
-                </ScrollView>
-              </View>
+                </EdgeFadeScroll>
+              </Animated.View>
             )}
           </View>
         }
@@ -351,7 +405,26 @@ export default function Home() {
               cta={tab === 'Events' ? { label: '＋ Create the first event', onPress: () => router.push('/event/new') } : undefined} />
           : <FeedSkeleton />}
       />
+      <View
+        pointerEvents="box-none"
+        style={styles.headerOverlay}
+        onLayout={(e) => setHeaderInset(h => Math.max(h, e.nativeEvent.layout.height))}
+      >
+        <Header user={user} scrollY={scrollY} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); setMonth(null); } }} onBell={() => router.push('/notifications')} />
+      </View>
       </Animated.View>
+      {tab === 'People' && <FilterFab onPress={() => { haptic.light(); setFilterOpen(true); }} progress={fabProgress} />}
+      <PeopleFilterSheet
+        key={String(filterOpen)}
+        visible={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        course={courseFilter}
+        setCourse={setCourseFilter}
+        year={yearFilter}
+        setYear={setYearFilter}
+        onApply={() => setFilterOpen(false)}
+        onReset={() => setFilterOpen(false)}
+      />
       {toastNode}
     </SafeAreaView>
   );
@@ -359,6 +432,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.teal },
+  headerOverlay: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   pageTitle: { color: Colors.cream, fontSize: 24, fontWeight: '800', marginTop: 4 },
   searchRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   fchip: { backgroundColor: 'rgba(247,244,232,0.14)', borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(247,244,232,0.25)' },
@@ -384,6 +458,12 @@ const styles = StyleSheet.create({
   splitImg: { width: '100%', height: '100%' },
   splitPh: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.teal },
   splitInfo: { flex: 1, paddingVertical: 4, paddingRight: 4, gap: 4 },
+  personCard: { padding: 0, overflow: 'hidden', flexDirection: 'row', minHeight: 202, ...Shadows.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(26,46,44,0.06)' },
+  personMedia: { width: '42%', minHeight: 202, backgroundColor: Colors.teal, overflow: 'hidden' },
+  personImg: { width: '100%', height: '100%', minHeight: 202 },
+  personInitial: { fontSize: 44, color: Colors.gold, fontWeight: '900' },
+  personPresence: { position: 'absolute', left: 10, bottom: 10 },
+  personInfo: { flex: 1, paddingHorizontal: 13, paddingVertical: 12, gap: 5 },
   splitTag: { fontSize: 15, fontWeight: '700', color: 'rgba(26,46,44,0.55)' },
   splitName: { fontSize: 19, fontWeight: '800', color: Colors.ink, lineHeight: 22 },
   splitDetail: { fontSize: 13.5, fontWeight: '600', color: '#1c2926', lineHeight: 17 },
@@ -406,25 +486,31 @@ const styles = StyleSheet.create({
   pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4, ...Shadows.glowGold },
   priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5, fontVariant: ['tabular-nums'] },
   friendsLabel: { color: 'rgba(247,244,232,0.55)', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.2 },
-  friendChip: { alignItems: 'center', gap: 4, width: 104 },
+  friendChip: { alignItems: 'center', gap: 5, width: 92 },
+  friendAvatarWrap: { width: 62, height: 62, alignItems: 'center', justifyContent: 'center' },
+  friendPresence: { position: 'absolute', left: 0, bottom: 2 },
+  friendTextBox: { height: 35, alignItems: 'center', justifyContent: 'flex-start' },
   friendName: { fontSize: 12, fontWeight: '700', color: Colors.cream, textAlign: 'center' },
   friendFact: { fontSize: 10, fontStyle: 'italic', color: 'rgba(247,244,232,0.6)', textAlign: 'center' },
   rowFunFact: { fontSize: 11.5, fontStyle: 'italic', color: 'rgba(26,46,44,0.55)', fontWeight: '600' },
   msgBadge: {
     position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: 12,
     backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: Colors.teal,
+    borderWidth: 2, borderColor: Colors.cream,
   },
   sugCard: {
     width: 216, backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 10,
     gap: 8, shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3,
   },
   sugTop: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  sugAvatarWrap: { width: 48, height: 48 },
+  sugPresence: { position: 'absolute', right: -1, bottom: -1 },
+  sugActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sugName: { fontSize: 13.5, fontWeight: '800', color: Colors.ink },
   sugCtx: { fontSize: 11, fontWeight: '600', color: 'rgba(26,46,44,0.6)', marginTop: 1 },
   sugFollow: {
-    alignSelf: 'flex-start', backgroundColor: Colors.gold, borderRadius: Radius.pill,
-    paddingHorizontal: 14, paddingVertical: 6,
+    flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.gold, borderRadius: Radius.pill,
+    paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.35)',
   },
   sugFollowTxt: { fontSize: 12, fontWeight: '800', color: Colors.tealDeep },
 });
