@@ -1,6 +1,7 @@
 // UniLife API client — talks to the Laravel backend with a Sanctum bearer token.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File as ExpoFile } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
 import * as FileSystem from 'expo-file-system/legacy';
 
 // Point this at wherever the Laravel app is reachable. On a real device use the
@@ -148,7 +149,7 @@ export async function apiUploadFiles(
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/api${path}`, { method: 'POST', headers, body: form });
+    res = await expoFetch(`${API_BASE}/api${path}`, { method: 'POST', headers, body: form });
   } catch {
     throw new ApiError(0, { message: 'Network error — check your connection.' });
   }
