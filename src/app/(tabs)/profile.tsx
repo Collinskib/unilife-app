@@ -118,7 +118,7 @@ export default function Profile() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <Header user={user} scrollY={scrollY} />
+      <Header user={user} scrollY={scrollY} campusPicker={false} />
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 120 }}>
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 22, padding: 0, overflow: 'hidden' }}>
