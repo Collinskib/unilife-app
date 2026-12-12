@@ -13,6 +13,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MSG="${1:?usage: scripts/publish-ota.sh \"update message\"}"
+
+# Serialize concurrent runs: the script swaps app.json's runtimeVersion
+# mid-publish, so two overlapping runs clobber each other and every publish
+# lands on the same runtime. A lock file makes the second run wait instead.
+LOCK_DIR="$(git rev-parse --git-dir 2>/dev/null || echo /tmp)"
+exec 9>"$LOCK_DIR/publish-ota.lock"
+flock 9
 BRIDGE_RUNTIME="1a545415f6be9b948b4c6c4b4c1f81f1d1e5fa9a"
 BACKUP="$(mktemp)"
 cp app.json "$BACKUP"
