@@ -19,6 +19,7 @@ export default function Study() {
   const [showNew, setShowNew] = useState(false);
   const [nf, setNf] = useState({ name: '', course: '', subject: '', description: '' });
   const [isPublic, setIsPublic] = useState(true);
+  const [showPubInfo, setShowPubInfo] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showAsk, setShowAsk] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -134,10 +135,18 @@ export default function Study() {
                 <Input placeholder="Course (e.g. BSc CS)" value={nf.course} onChangeText={v => setNf(p => ({ ...p, course: v }))} />
                 <Input placeholder="Subject" value={nf.subject} onChangeText={v => setNf(p => ({ ...p, subject: v }))} />
                 <Input placeholder="What do you study together?" value={nf.description} onChangeText={v => setNf(p => ({ ...p, description: v }))} multiline />
-                <Pressable style={styles.pubRow} onPress={() => setIsPublic(p => !p)}>
-                  <View style={[styles.checkbox, isPublic && { backgroundColor: Colors.gold, borderColor: Colors.gold }]}>{isPublic && <Text style={{ color: Colors.tealDeep, fontWeight: '900' }}>✓</Text>}</View>
-                  <Text style={styles.pubText}>Public — anyone can join</Text>
-                </Pressable>
+                <View style={styles.pubRow}>
+                  <Pressable onPress={() => setIsPublic(p => !p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <View style={[styles.checkbox, isPublic && { backgroundColor: Colors.gold, borderColor: Colors.gold }]}>{isPublic && <Text style={{ color: Colors.tealDeep, fontWeight: '900' }}>✓</Text>}</View>
+                    <Text style={styles.pubText}>Public — anyone can join</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setShowPubInfo(p => !p)} hitSlop={8} accessibilityLabel="What does private mean?" style={styles.pubInfoBtn}>
+                    <Text style={styles.pubInfoI}>i</Text>
+                  </Pressable>
+                </View>
+                {showPubInfo && (
+                  <Text style={styles.pubInfoTxt}>Private groups don't show up in search or the list. There's no invite option yet, so for now it's just you.</Text>
+                )}
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
                   <Button title="Cancel" kind="ghost" onPress={() => setShowNew(false)} />
                   <Button title={creating ? 'Creating…' : 'Create group'} kind="gold" onPress={createGroup} />
@@ -186,4 +195,7 @@ const styles = StyleSheet.create({
   pubRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: 'rgba(26,46,44,0.35)', alignItems: 'center', justifyContent: 'center' },
   pubText: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+  pubInfoBtn: { width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(11,61,58,0.12)', alignItems: 'center', justifyContent: 'center' },
+  pubInfoI: { fontSize: 11, fontWeight: '900', color: Colors.tealDeep, fontStyle: 'italic' },
+  pubInfoTxt: { fontSize: 12, color: 'rgba(26,46,44,0.6)', lineHeight: 17, paddingHorizontal: 2, marginTop: -2 },
 });
