@@ -22,5 +22,5 @@ function subscribe(cb: () => void) {
 }
 
 export function useCampus(): Campus {
-  return useSyncExternalStore(subscribe, getCampus);
+  return useSyncExternalStore(subscribe, getCampus, getCampus);
 }

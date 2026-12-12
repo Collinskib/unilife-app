@@ -293,13 +293,17 @@ function fetchUnis(): Promise<any[]> {
   return unisCache;
 }
 
-export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }: {
+export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, collapsible, floating }: {
   user?: { id?: number; name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
   seg?: { options: string[]; value: string; onChange: (v: string) => void };
   onBell?: () => void;
   scrollY?: SharedValue<number>;
   campusPicker?: boolean;
+  /** Extra context that scrolls away with the campus/segment row. */
+  collapsible?: React.ReactNode;
+  /** Contextual controls that stay pinned below the primary row. */
+  floating?: React.ReactNode;
 }) {
   const campus = useCampus();
   const router = useRouter();
@@ -309,12 +313,14 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }:
   const [unis, setUnis] = useState<any[] | null>(null);
   const [uniFilter, setUniFilter] = useState('');
   const subH = useSharedValue(0);
+  const hasCollapsible = !!collapsible;
 
-  // Collapse the campus pill + segmented row as the feed scrolls. The header
-  // stays in flow, so shrinking it just hands the space back to the list.
+  // Collapse the campus/segment row plus any contextual chrome as the feed
+  // scrolls. The header stays in flow, so shrinking it hands space back to the list.
   const subAnim = useAnimatedStyle(() => {
     if (!scrollY) return {};
-    const t = Math.min(Math.max(scrollY.get() / 48, 0), 1);
+    const collapseDistance = hasCollapsible ? Math.max(48, subH.get() * 0.65) : 48;
+    const t = Math.min(Math.max(scrollY.get() / collapseDistance, 0), 1);
     return { height: subH.get() * (1 - t), opacity: 1 - t };
   });
   const rowAnim = useAnimatedStyle(() => {
@@ -322,7 +328,6 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }:
     const t = Math.min(Math.max(scrollY.get() / 64, 0), 1);
     return { transform: [{ scale: interpolate(t, [0, 1], [1, 0.96], 'clamp') }] };
   });
-
   const openPicker = () => {
     setPickerOpen(true);
     setUniFilter('');
@@ -354,7 +359,7 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }:
         </Pressable>
       </View>
       </Animated.View>
-      {(campusPicker || seg) && (
+      {(campusPicker || seg || collapsible) && (
       <Animated.View style={[{ overflow: 'hidden' }, subAnim]}>
         {/* measure the inner wrapper, not the collapsing outer view — the
             outer starts at height 0, so measuring it would keep it at 0
@@ -368,8 +373,14 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }:
         </Pressable>
         )}
         {seg && <Segmented {...seg} />}
+        {collapsible}
         </View>
       </Animated.View>
+      )}
+      {floating && (
+        <View style={{ paddingTop: 10 }}>
+          {floating}
+        </View>
       )}
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>

@@ -1,8 +1,9 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, useAnimatedScrollHandler, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeInRight, FadeOut, FadeOutLeft, useAnimatedScrollHandler, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { cachePrune, cacheRead, cacheWrite } from '@/lib/cache';
@@ -10,7 +11,7 @@ import { useCampus } from '@/lib/campus';
 import { Avatar, Button, Card, Empty, FeedSkeleton, Header, SaveHeart, useToast, VerifyBanner } from '@/components/ui';
 import { haptic, PressableScale, EASE_OUT, SPRING_SNAP } from '@/components/motion';
 import { MediaSlideshow } from '@/components/MediaSlideshow';
-import { EdgeFadeScroll, FilterFab, GlassSearchBar, InterestTags, PeopleFilterSheet, PresenceDot, WaveButton } from '@/components/PeopleDiscovery';
+import { EdgeFadeScroll, FilterFab, GlassSearchBar, InterestTags, PeopleFilterSheet, PeopleModeTabs, PresenceDot, WaveButton, type PeopleTabKey } from '@/components/PeopleDiscovery';
 import { Colors, Radius, Shadows } from '@/constants/theme';
 
 const EVENT_CATS = ['Sports & Games', 'Parties & Entertainment', 'Academic Events', 'Career & Networking', 'Religious Activities', 'Clubs & Societies', 'Trips & Adventures', 'Business & Innovation', 'Volunteer Activities', 'Cultural Festivals'];
@@ -29,7 +30,11 @@ export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
   const { show: toast, node: toastNode } = useToast();
-  const [tab, setTab] = useState('Events');
+  const params = useLocalSearchParams<{ seg?: string; sell?: string; cat?: string }>();
+  const initialSeg = Array.isArray(params.seg) ? params.seg[0] : params.seg;
+  const normalizedInitialSeg = initialSeg?.toLowerCase();
+  const [tab, setTab] = useState(normalizedInitialSeg === 'people' ? 'People' : normalizedInitialSeg === 'sell' ? 'Sell' : 'Events');
+  const [peopleTab, setPeopleTab] = useState<PeopleTabKey>('discover');
   const [sellType, setSellType] = useState<string>('product');
   const [cat, setCat] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
@@ -46,24 +51,41 @@ export default function Home() {
   const [waveBusy, setWaveBusy] = useState<number | null>(null);
   const [wavedIds, setWavedIds] = useState<number[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [headerInset, setHeaderInset] = useState(150);
+  const [headerInsets, setHeaderInsets] = useState<Record<string, number>>({});
   const [courseFilter, setCourseFilter] = useState('');
   const [yearFilter, setYearFilter] = useState<string | null>(null);
   const scrollY = useSharedValue(0);
+  const listRef = useRef<FlatList<any>>(null);
+  const reducedMotion = useReducedMotion();
+  const { width: screenWidth } = useWindowDimensions();
   const fabProgress = useSharedValue(1);
   const previousScrollY = useSharedValue(0);
   const campus = useCampus();
-  const params = useLocalSearchParams<{ seg?: string; sell?: string; cat?: string }>();
+  const headerInset = headerInsets[tab] ?? (tab === 'People' ? 300 : 150);
+  const lastDeepLinkKey = useRef<string | null>(null);
+
+  const resetScrollChrome = useCallback(() => {
+    scrollY.set(0);
+    previousScrollY.set(0);
+    fabProgress.set(1);
+  }, [scrollY, previousScrollY, fabProgress]);
 
   // Deep links from the side menu: ?seg=People, ?seg=Sell&sell=housing, ?cat=…
   useFocusEffect(useCallback(() => {
-    if (params.seg === 'Events' || params.seg === 'People' || params.seg === 'Sell') {
-      setTab(params.seg);
+    const rawSeg = Array.isArray(params.seg) ? params.seg[0] : params.seg;
+    const normalized = rawSeg?.toLowerCase();
+    const nextTab = normalized === 'events' ? 'Events' : normalized === 'people' ? 'People' : normalized === 'sell' ? 'Sell' : null;
+    const deepLinkKey = JSON.stringify([params.seg ?? null, params.sell ?? null, params.cat ?? null]);
+    if (nextTab && deepLinkKey !== lastDeepLinkKey.current) {
+      lastDeepLinkKey.current = deepLinkKey;
+      setTab(nextTab);
+      if (nextTab === 'People') setPeopleTab('discover');
       setCat(null); setMonth(null);
+      resetScrollChrome();
       if (params.sell) setSellType(params.sell);
       if (params.cat) setCat(params.cat);
     }
-  }, [params.seg, params.sell, params.cat]));
+  }, [params.seg, params.sell, params.cat, resetScrollChrome]));
 
   const load = useCallback(async (search = q) => {
     try {
@@ -174,6 +196,19 @@ export default function Home() {
       onClear={clearSearch}
     />
   );
+  const peopleModeTabs = () => (
+    <PeopleModeTabs
+      value={peopleTab}
+      onChange={(value) => { setPeopleTab(value); resetScrollChrome(); }}
+      onReselect={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+    />
+  );
+  const peopleCollapsibleChrome = (
+    <View style={{ gap: 10 }}>
+      <Text style={styles.pageTitle}>People</Text>
+      {searchBar}
+    </View>
+  );
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       const y = event.contentOffset.y;
@@ -214,34 +249,39 @@ export default function Home() {
     </Card>
   );
 
-  const personCard = ({ item: p, index }: { item: any; index: number }) => {
-    const cover = p.cover_photo || p.avatar;
-    return (
-      <Animated.View entering={FadeInDown.delay(200 + Math.min(index, 6) * 45).duration(280)}>
+  const personCard = ({ item: p, index }: { item: any; index: number }) => (
+    <Animated.View entering={FadeInDown.delay(reducedMotion ? 0 : 120 + Math.min(index, 7) * 45).duration(reducedMotion ? 0 : 300)}>
       <PressableScale onPress={() => router.push(`/person/${p.id}`)}>
         <Card style={styles.personCard}>
-          <View style={styles.personMedia}>
-            {cover
-              ? <Image source={{ uri: cover }} style={styles.personImg} resizeMode="cover" />
-              : <View style={[styles.personImg, styles.splitPh]}><Text style={styles.personInitial}>{(p.name ?? '?')[0]}</Text></View>}
-            {!!p.online && <PresenceDot style={styles.personPresence} />}
+          <View style={styles.discoverAvatarWrap}>
+            <Avatar uri={p.avatar} name={p.name} size={80} ring />
+            {!!p.online && <PresenceDot style={styles.discoverPresence} />}
           </View>
-          <View style={styles.personInfo}>
-            <Text style={styles.splitName} numberOfLines={1}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
-            <Text style={styles.splitDetail} numberOfLines={1}>{[p.course, p.year_of_study && `Year ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
-            <InterestTags value={p.interests} compact limit={2} />
-            {!!p.fun_fact && <Text style={styles.splitFact} numberOfLines={1}>✧ {p.fun_fact}</Text>}
-            <Text style={styles.splitUni} numberOfLines={1}>{p.university}</Text>
-            <Pressable onPress={() => follow(p)} style={[styles.followBtn, p.following && { backgroundColor: Colors.teal }]}>
-              <Text style={[styles.followTxt, p.following && { color: Colors.gold }]}>{p.following ? 'Following' : 'Follow'}</Text>
-              <Text style={[styles.followTxt, p.following && { color: Colors.gold }]}>›</Text>
-            </Pressable>
+          <View style={styles.discoverBody}>
+            <View style={styles.discoverCopy}>
+              <Text style={styles.discoverName} numberOfLines={2}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
+              <Text style={styles.discoverDetail} numberOfLines={2}>
+                🎓 {[p.course, p.year_of_study && `Year ${p.year_of_study}`].filter(Boolean).join(' · ') || 'Student'}
+              </Text>
+              {!!p.university && <Text style={styles.discoverUni} numberOfLines={1}>🏛️ {p.university}</Text>}
+              <InterestTags value={p.interests} compact limit={3} />
+              {(!!p.shared_events || !!p.same_campus) && (
+                <Text style={styles.discoverContext} numberOfLines={1}>
+                  {p.shared_events ? `⚡ ${p.shared_events} event${p.shared_events === 1 ? '' : 's'} in common` : '🎓 Same campus'}
+                </Text>
+              )}
+            </View>
+            <View style={styles.discoverActions}>
+              <Pressable onPress={() => follow(p)} style={[styles.connectPill, p.following && styles.connectPillOn]} hitSlop={6}>
+                <Text style={[styles.connectPillText, p.following && styles.connectPillTextOn]}>{p.following ? 'Connected' : 'Connect'}</Text>
+              </Pressable>
+            </View>
           </View>
         </Card>
       </PressableScale>
-      </Animated.View>
-    );
-  };
+    </Animated.View>
+  );
+
 
   const listingCard = ({ item: l }: { item: any }) => (
     <PressableScale onPress={() => router.push(`/listing/${l.id}`)}>
@@ -280,32 +320,131 @@ export default function Home() {
   };
   const eventMonths = [...new Set(events.map(e => monthKey(e.starts_at)).filter(Boolean) as string[])].sort();
 
-  const data = (tab === 'Events' ? events : tab === 'People' ? people : listings)
+  const horizontalPadding = 16;
+  const networkColumns = screenWidth >= 640 ? 4 : 3;
+  const networkGap = 12;
+  const networkItemWidth = Math.floor((screenWidth - horizontalPadding * 2 - networkGap * (networkColumns - 1)) / networkColumns);
+  const suggestionWidth = Math.min(280, screenWidth * 0.75);
+
+  const suggestionCard = (p: any, index: number) => {
+    const cover = p.cover_photo || p.avatar;
+    return (
+      <Animated.View key={p.id} entering={FadeInDown.delay(reducedMotion ? 0 : 90 + Math.min(index, 5) * 55).duration(reducedMotion ? 0 : 280)} style={[styles.sugCard, { width: suggestionWidth }]}>
+        <PressableScale onPress={() => router.push(`/person/${p.id}`)} style={styles.sugPressable}>
+          <View style={styles.sugHero}>
+            {cover
+              ? <Image source={{ uri: cover }} style={styles.sugHeroImg} resizeMode="cover" />
+              : (
+                <LinearGradient colors={[Colors.tealLight, Colors.teal, Colors.tealDeep]} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={[styles.sugHeroImg, styles.sugHeroPh]}>
+                  <View style={styles.sugInitialOrb}><Text style={styles.sugHeroInitial}>{(p.name ?? '?')[0]}</Text></View>
+                </LinearGradient>
+              )}
+            {!!p.online && <PresenceDot style={styles.sugPresence} />}
+          </View>
+          <View style={styles.sugBody}>
+            <Text numberOfLines={1} style={styles.sugName}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
+            <Text numberOfLines={1} style={styles.sugCtx}>
+              {p.shared_events ? `⚡ ${p.shared_events} event${p.shared_events === 1 ? '' : 's'} in common` : p.same_campus ? '🎓 Same campus' : (p.course ?? 'New on UniLife')}
+            </Text>
+            {(!!p.course || !!p.university) && (
+              <Text numberOfLines={1} style={styles.sugSub}>{[p.course, p.university].filter(Boolean).join(' · ')}</Text>
+            )}
+            {!!p.fun_fact && <Text numberOfLines={2} style={styles.sugFact}>“{p.fun_fact}”</Text>}
+            <View style={{ minHeight: 22 }}><InterestTags value={p.interests} compact limit={2} /></View>
+            <View style={styles.sugActions}>
+              <Pressable onPress={() => follow(p)} style={[styles.sugFollow, p.following && styles.sugFollowOn]} hitSlop={6}>
+                <Text style={[styles.sugFollowTxt, p.following && styles.sugFollowTxtOn]}>{p.following ? 'Following' : 'Follow ›'}</Text>
+              </Pressable>
+              <WaveButton compact sent={wavedIds.includes(p.id)} busy={waveBusy === p.id} onPress={() => wave(p)} />
+            </View>
+          </View>
+        </PressableScale>
+      </Animated.View>
+    );
+  };
+
+  const suggestionsShelf = (
+    <Animated.View entering={FadeInDown.delay(reducedMotion ? 0 : 80).duration(reducedMotion ? 0 : 280)} style={styles.suggestionShelf}>
+      <EdgeFadeScroll showLeftFade={false} contentContainerStyle={{ gap: 14, paddingRight: 44, alignItems: 'flex-start' }}>
+        {suggested.map((p, index) => suggestionCard(p, index))}
+      </EdgeFadeScroll>
+    </Animated.View>
+  );
+
+  const networkCard = ({ item: f, index }: { item: any; index: number }) => (
+    <Animated.View entering={FadeInDown.delay(reducedMotion ? 0 : 70 + Math.min(index, 8) * 35).duration(reducedMotion ? 0 : 260)} style={[styles.networkCard, { width: networkItemWidth }]}>
+      <PressableScale onPress={() => router.push(`/person/${f.id}`)} style={styles.networkPressable}>
+        <View style={styles.networkAvatarWrap}>
+          <Avatar uri={f.avatar} name={f.name} size={Math.min(76, Math.max(62, networkItemWidth * 0.62))} ring />
+          {!!f.online && <PresenceDot style={styles.networkPresence} />}
+          <Pressable onPress={() => message(f)} hitSlop={8} style={styles.networkMsgBadge} accessibilityLabel={`Message ${f.name}`}>
+            <Text style={styles.networkMsgText}>{msgBusy === f.id ? '…' : '💬'}</Text>
+          </Pressable>
+        </View>
+        <Text numberOfLines={1} style={styles.networkName}>{f.name}</Text>
+      </PressableScale>
+    </Animated.View>
+  );
+
+  const topLevelData = tab === 'Events' ? events : tab === 'People' ? people : listings;
+  const peopleData = peopleTab === 'discover'
+    ? people
+    : peopleTab === 'suggestions'
+      ? (suggested.length ? [{ id: 'suggestions-shelf' }] : [])
+      : friends;
+  const data = (tab === 'People' ? peopleData : topLevelData)
     .filter(x => !cat || x.category === cat)
     .filter(x => tab !== 'Events' || !month || monthKey(x.starts_at) === month);
-  const renderItem = tab === 'Events' ? eventCard : tab === 'People' ? personCard : listingCard;
-  const titles = { Events: 'Campus Events', People: 'Discover Students', Sell: sellLabels[sellType as keyof typeof sellLabels] ?? 'Marketplace' } as const;
+  const renderItem = (info: { item: any; index: number }) => {
+    if (tab === 'Events') return eventCard(info);
+    if (tab === 'Sell') return listingCard(info);
+    if (peopleTab === 'suggestions') return suggestionsShelf;
+    if (peopleTab === 'network') return networkCard(info);
+    return personCard(info);
+  };
+  const titles = { Events: 'Campus Events', People: 'People', Sell: sellLabels[sellType as keyof typeof sellLabels] ?? 'Marketplace' } as const;
+  const isNetworkGrid = tab === 'People' && peopleTab === 'network';
+  const contentKey = `${tab}-${tab === 'People' ? peopleTab : 'feed'}-${isNetworkGrid ? networkColumns : 1}`;
+  const contentEnter = reducedMotion || tab !== 'People' ? FadeIn.duration(reducedMotion ? 0 : 160) : FadeInRight.duration(300);
+  const contentExit = reducedMotion || tab !== 'People' ? FadeOut.duration(reducedMotion ? 0 : 120) : FadeOutLeft.duration(200);
+  const emptyText = tab === 'People'
+    ? peopleTab === 'discover'
+      ? 'No students match discovery yet.'
+      : peopleTab === 'suggestions'
+        ? 'No suggestions right now — join an event and check back.'
+        : 'Your network is empty — connect with someone to start it.'
+    : `No ${tab.toLowerCase()} here yet${tab === 'Events' ? ' — create the first one!' : '.'}`;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <Animated.View style={{ flex: 1 }} entering={FadeInDown.duration(320)}>
+      <View style={{ flex: 1 }}>
+      <Animated.View key={contentKey} style={StyleSheet.absoluteFill} entering={contentEnter} exiting={contentExit}>
       <Animated.FlatList
+        ref={listRef as any}
+        style={{ flex: 1 }}
         data={data}
         keyExtractor={x => String(x.id)}
         renderItem={renderItem}
         refreshControl={refreshCtl}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        contentContainerStyle={{ padding: 16, paddingTop: headerInset + 12, gap: 12, paddingBottom: tab === 'People' ? 96 : 30 }}
+        numColumns={isNetworkGrid ? networkColumns : 1}
+        columnWrapperStyle={isNetworkGrid ? { gap: networkGap, justifyContent: 'flex-start' } : undefined}
+        contentContainerStyle={{ paddingHorizontal: horizontalPadding, paddingTop: headerInset + 12, gap: 12, paddingBottom: tab === 'People' ? 112 : 30 }}
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
-            <Animated.View entering={FadeInDown.duration(260)}>
-              <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
-            </Animated.View>
-            <Animated.View entering={FadeInDown.delay(50).duration(260)}>
-              {searchBar}
-            </Animated.View>
+            {tab !== 'People' && (
+              <>
+                <Animated.View entering={FadeInDown.duration(reducedMotion ? 0 : 260)}>
+                  <Text style={styles.pageTitle}>{titles[tab as keyof typeof titles]}</Text>
+                </Animated.View>
+                <Animated.View entering={FadeInDown.delay(reducedMotion ? 0 : 50).duration(reducedMotion ? 0 : 260)}>
+                  {searchBar}
+                </Animated.View>
+              </>
+            )}
             {tab === 'Sell' && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 16 }}>
                 {SELL_TYPES.map(t => (
@@ -346,71 +485,40 @@ export default function Home() {
                 />
               </View>
             )}
-            {tab === 'People' && suggested.length > 0 && (
-              <Animated.View entering={FadeInDown.delay(100).duration(280)} style={{ gap: 8, marginTop: 4 }}>
-                <Text style={styles.friendsLabel}>People you may know</Text>
-                <EdgeFadeScroll contentContainerStyle={{ gap: 10 }}>
-                  {suggested.map((p) => (
-                    <Pressable key={p.id} onPress={() => router.push(`/person/${p.id}`)} style={styles.sugCard}>
-                      <View style={styles.sugTop}>
-                        <View style={styles.sugAvatarWrap}>
-                          <Avatar uri={p.avatar} name={p.name} size={46} ring />
-                          {!!p.online && <PresenceDot style={styles.sugPresence} />}
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text numberOfLines={1} style={styles.sugName}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
-                          <Text numberOfLines={1} style={styles.sugCtx}>
-                            {p.shared_events ? `⚡ ${p.shared_events} event${p.shared_events === 1 ? '' : 's'} in common` : p.same_campus ? '🎓 Same campus' : (p.course ?? '')}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={{ minHeight: 22 }}><InterestTags value={p.interests} compact limit={2} /></View>
-                      <View style={styles.sugActions}>
-                        <Pressable onPress={() => follow(p)} style={[styles.sugFollow, p.following && { backgroundColor: Colors.teal }]}>
-                          <Text style={[styles.sugFollowTxt, p.following && { color: Colors.gold }]}>{p.following ? 'Following' : 'Follow ›'}</Text>
-                        </Pressable>
-                        <WaveButton compact sent={wavedIds.includes(p.id)} busy={waveBusy === p.id} onPress={() => wave(p)} />
-                      </View>
-                    </Pressable>
-                  ))}
-                </EdgeFadeScroll>
-              </Animated.View>
-            )}
-            {tab === 'People' && friends.length > 0 && (
-              <Animated.View entering={FadeInDown.delay(150).duration(280)} style={{ gap: 8, marginTop: 4 }}>
-                <Text style={styles.friendsLabel}>Your people</Text>
-                <EdgeFadeScroll contentContainerStyle={{ gap: 12 }}>
-                  {friends.map((f) => (
-                    <Pressable key={f.id} onPress={() => router.push(`/person/${f.id}`)} style={styles.friendChip}>
-                      <View style={styles.friendAvatarWrap}>
-                        <Avatar uri={f.avatar} name={f.name} size={58} ring />
-                        {!!f.online && <PresenceDot style={styles.friendPresence} />}
-                        <Pressable onPress={() => message(f)} hitSlop={6} style={styles.msgBadge}>
-                          <Text style={{ fontSize: 13 }}>{msgBusy === f.id ? '…' : '💬'}</Text>
-                        </Pressable>
-                      </View>
-                      <View style={styles.friendTextBox}>
-                        <Text numberOfLines={1} style={styles.friendName}>{f.name.split(' ')[0]}</Text>
-                        <Text numberOfLines={1} style={styles.friendFact}>{f.fun_fact ? `“${f.fun_fact}”` : ' '}</Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </EdgeFadeScroll>
-              </Animated.View>
-            )}
           </View>
         }
         ListEmptyComponent={booted
-          ? <Empty text={`No ${tab.toLowerCase()} here yet${tab === 'Events' ? ' — create the first one!' : '.'}`}
+          ? <Empty text={emptyText}
               cta={tab === 'Events' ? { label: '＋ Create the first event', onPress: () => router.push('/event/new') } : undefined} />
           : <FeedSkeleton />}
       />
+      </Animated.View>
+      </View>
       <View
         pointerEvents="box-none"
         style={styles.headerOverlay}
-        onLayout={(e) => setHeaderInset(h => Math.max(h, e.nativeEvent.layout.height))}
+        onLayout={(e) => {
+          const height = e.nativeEvent.layout.height;
+          setHeaderInsets(prev => height > (prev[tab] ?? 0) ? { ...prev, [tab]: height } : prev);
+        }}
       >
-        <Header user={user} scrollY={scrollY} seg={{ options: ['Events', 'People', 'Sell'], value: tab, onChange: (v) => { setTab(v); setCat(null); setMonth(null); } }} onBell={() => router.push('/notifications')} />
+        <Header
+          user={user}
+          scrollY={scrollY}
+          collapsible={tab === 'People' ? peopleCollapsibleChrome : undefined}
+          floating={tab === 'People' ? peopleModeTabs() : undefined}
+          seg={{
+            options: ['Events', 'People', 'Sell'],
+            value: tab,
+            onChange: (v) => {
+              setTab(v);
+              if (v === 'People') setPeopleTab('discover');
+              setCat(null); setMonth(null);
+              resetScrollChrome();
+            },
+          }}
+          onBell={() => router.push('/notifications')}
+        />
       </View>
       </Animated.View>
       {tab === 'People' && <FilterFab onPress={() => { haptic.light(); setFilterOpen(true); }} progress={fabProgress} />}
@@ -458,12 +566,27 @@ const styles = StyleSheet.create({
   splitImg: { width: '100%', height: '100%' },
   splitPh: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.teal },
   splitInfo: { flex: 1, paddingVertical: 4, paddingRight: 4, gap: 4 },
-  personCard: { padding: 0, overflow: 'hidden', flexDirection: 'row', height: 200, ...Shadows.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(26,46,44,0.06)' },
-  personMedia: { width: '42%', backgroundColor: Colors.teal, overflow: 'hidden' },
-  personImg: { width: '100%', height: '100%' },
-  personInitial: { fontSize: 44, color: Colors.gold, fontWeight: '900' },
-  personPresence: { position: 'absolute', left: 10, bottom: 10 },
-  personInfo: { flex: 1, paddingHorizontal: 13, paddingVertical: 10, gap: 4 },
+  personCard: {
+    width: '100%', padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+    ...Shadows.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(26,46,44,0.06)',
+  },
+  discoverAvatarWrap: { width: 84, height: 84, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  discoverPresence: { position: 'absolute', right: 1, bottom: 5 },
+  discoverBody: { flex: 1, flexShrink: 1, minWidth: 0, gap: 8 },
+  discoverCopy: { flexShrink: 1, gap: 4 },
+  discoverName: { fontSize: 17, fontWeight: '900', color: Colors.ink, lineHeight: 20, flexShrink: 1 },
+  discoverDetail: { fontSize: 12.5, fontWeight: '700', color: '#1c2926', lineHeight: 16, flexShrink: 1 },
+  discoverUni: { fontSize: 11.5, fontWeight: '600', color: 'rgba(26,46,44,0.56)' },
+  discoverContext: { fontSize: 10.5, fontWeight: '800', color: 'rgba(11,61,58,0.68)', marginTop: 1 },
+  discoverActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
+  connectPill: {
+    minWidth: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.gold,
+    borderRadius: Radius.pill, paddingVertical: 8, paddingHorizontal: 15,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.35)', ...Shadows.glowGold,
+  },
+  connectPillOn: { backgroundColor: Colors.teal },
+  connectPillText: { color: Colors.tealDeep, fontWeight: '900', fontSize: 12.5 },
+  connectPillTextOn: { color: Colors.gold },
   splitTag: { fontSize: 15, fontWeight: '700', color: 'rgba(26,46,44,0.55)' },
   splitName: { fontSize: 19, fontWeight: '800', color: Colors.ink, lineHeight: 22 },
   splitDetail: { fontSize: 13.5, fontWeight: '600', color: '#1c2926', lineHeight: 17 },
@@ -485,32 +608,45 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: Radius.md, backgroundColor: Colors.tealLight },
   pricePill: { backgroundColor: Colors.gold, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4, ...Shadows.glowGold },
   priceText: { color: Colors.tealDeep, fontWeight: '800', fontSize: 12.5, fontVariant: ['tabular-nums'] },
-  friendsLabel: { color: 'rgba(247,244,232,0.55)', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.2 },
-  friendChip: { alignItems: 'center', gap: 5, width: 92 },
-  friendAvatarWrap: { width: 62, height: 62, alignItems: 'center', justifyContent: 'center' },
-  friendPresence: { position: 'absolute', left: 0, bottom: 2 },
-  friendTextBox: { height: 35, alignItems: 'center', justifyContent: 'flex-start' },
-  friendName: { fontSize: 12, fontWeight: '700', color: Colors.cream, textAlign: 'center' },
-  friendFact: { fontSize: 10, fontStyle: 'italic', color: 'rgba(247,244,232,0.6)', textAlign: 'center' },
-  rowFunFact: { fontSize: 11.5, fontStyle: 'italic', color: 'rgba(26,46,44,0.55)', fontWeight: '600' },
-  msgBadge: {
-    position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: 12,
-    backgroundColor: Colors.gold, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: Colors.cream,
-  },
+  suggestionShelf: { minHeight: 338, justifyContent: 'flex-start' },
   sugCard: {
-    width: 216, backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: 10,
-    gap: 8, shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+    backgroundColor: Colors.cream, borderRadius: 24, overflow: 'hidden', minHeight: 320,
+    shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 7 }, elevation: 5,
   },
-  sugTop: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  sugAvatarWrap: { width: 48, height: 48 },
-  sugPresence: { position: 'absolute', right: -1, bottom: -1 },
-  sugActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sugName: { fontSize: 13.5, fontWeight: '800', color: Colors.ink },
-  sugCtx: { fontSize: 11, fontWeight: '600', color: 'rgba(26,46,44,0.6)', marginTop: 1 },
+  sugPressable: { flex: 1 },
+  sugHero: { height: 148, backgroundColor: Colors.teal, overflow: 'hidden' },
+  sugHeroImg: { width: '100%', height: '100%' },
+  sugHeroPh: { alignItems: 'center', justifyContent: 'center' },
+  sugInitialOrb: {
+    width: 86, height: 86, borderRadius: 43, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(245,184,0,0.12)', borderWidth: 1.5, borderColor: 'rgba(245,184,0,0.55)',
+    shadowColor: Colors.gold, shadowOpacity: 0.24, shadowRadius: 18, shadowOffset: { width: 0, height: 0 },
+  },
+  sugHeroInitial: { fontSize: 40, color: Colors.gold, fontWeight: '900' },
+  sugPresence: { position: 'absolute', right: 12, bottom: 12 },
+  sugBody: { flex: 1, padding: 12, gap: 7 },
+  sugActions: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 'auto' },
+  sugName: { fontSize: 15.5, fontWeight: '900', color: Colors.ink },
+  sugCtx: { fontSize: 11.5, fontWeight: '700', color: 'rgba(26,46,44,0.62)', marginTop: -3 },
+  sugSub: { fontSize: 10.5, fontWeight: '700', color: 'rgba(26,46,44,0.48)' },
+  sugFact: { fontSize: 11, lineHeight: 15, fontStyle: 'italic', fontWeight: '600', color: 'rgba(26,46,44,0.58)' },
   sugFollow: {
     flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.gold, borderRadius: Radius.pill,
     paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.35)',
   },
-  sugFollowTxt: { fontSize: 12, fontWeight: '800', color: Colors.tealDeep },
+  sugFollowOn: { backgroundColor: Colors.teal },
+  sugFollowTxt: { fontSize: 12, fontWeight: '900', color: Colors.tealDeep },
+  sugFollowTxtOn: { color: Colors.gold },
+  networkCard: { alignItems: 'center', marginBottom: 2 },
+  networkPressable: { alignItems: 'center', width: '100%', gap: 7, paddingVertical: 5 },
+  networkAvatarWrap: { width: 82, height: 82, alignItems: 'center', justifyContent: 'center' },
+  networkPresence: { position: 'absolute', left: 3, top: 7 },
+  networkName: { width: '100%', fontSize: 12, fontWeight: '800', color: Colors.cream, textAlign: 'center' },
+  networkMsgBadge: {
+    position: 'absolute', right: -1, bottom: 1, width: 27, height: 27, borderRadius: 14,
+    backgroundColor: Colors.cream, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: Colors.gold, shadowColor: '#000', shadowOpacity: 0.16,
+    shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 3,
+  },
+  networkMsgText: { fontSize: 12, color: Colors.tealDeep },
 });

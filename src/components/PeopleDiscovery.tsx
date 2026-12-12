@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Animated, {
   interpolate, interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue,
-  withRepeat, withSequence, withTiming,
+  withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { Button, Input } from '@/components/ui';
@@ -18,6 +18,86 @@ export function interestTags(value?: string | null, limit = 3): string[] {
     .map(x => x.trim())
     .filter(Boolean)
     .slice(0, limit);
+}
+
+export type PeopleTabKey = 'discover' | 'suggestions' | 'network';
+
+const PEOPLE_TABS: { key: PeopleTabKey; label: string }[] = [
+  { key: 'discover', label: 'Discover' },
+  { key: 'suggestions', label: 'Suggestions' },
+  { key: 'network', label: 'My Network' },
+];
+
+function PeopleModeTabLabel({ label, index, progress, active, onPress }: {
+  label: string;
+  index: number;
+  progress: SharedValue<number>;
+  active: boolean;
+  onPress: () => void;
+}) {
+  const color = useAnimatedStyle(() => ({
+    color: interpolateColor(
+      progress.get(),
+      [index - 0.5, index, index + 0.5],
+      ['rgba(247,244,232,0.5)', Colors.cream, 'rgba(247,244,232,0.5)'],
+    ),
+  }));
+  return (
+    <Pressable onPress={onPress} style={styles.peopleModeItem} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={`${label} tab`} hitSlop={6}>
+      <Animated.Text style={[styles.peopleModeText, color, active && styles.peopleModeTextActive]}>{label}</Animated.Text>
+    </Pressable>
+  );
+}
+
+/** Underline tab switcher for the People surface — a light spatial indicator,
+ * not a pill, with the gold line springing between peer destinations. */
+export function PeopleModeTabs({ value, onChange, onReselect }: {
+  value: PeopleTabKey;
+  onChange: (value: PeopleTabKey) => void;
+  onReselect?: () => void;
+}) {
+  const reduced = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const index = Math.max(0, PEOPLE_TABS.findIndex(t => t.key === value));
+  const progress = useSharedValue(index);
+
+  useEffect(() => {
+    progress.set(reduced
+      ? withTiming(index, { duration: 0 })
+      : withSpring(index, { duration: 320, dampingRatio: 0.86 }));
+  }, [index, progress, reduced]);
+
+  const itemW = width / PEOPLE_TABS.length;
+  const underlineW = Math.max(44, Math.min(78, itemW * 0.54));
+  const underline = useAnimatedStyle(() => {
+    if (!width) return { opacity: 0 };
+    const centers = PEOPLE_TABS.map((_, i) => itemW * i + (itemW - underlineW) / 2);
+    return {
+      opacity: 1,
+      width: underlineW,
+      transform: [{ translateX: interpolate(progress.get(), [0, 1, 2], centers) }],
+    };
+  });
+
+  return (
+    <View style={styles.peopleModeBar} accessibilityRole="tablist" onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+      {PEOPLE_TABS.map((tab, i) => (
+        <PeopleModeTabLabel
+          key={tab.key}
+          label={tab.label}
+          index={i}
+          progress={progress}
+          active={tab.key === value}
+          onPress={() => {
+            haptic.selection();
+            if (tab.key === value) onReselect?.();
+            else onChange(tab.key);
+          }}
+        />
+      ))}
+      <Animated.View pointerEvents="none" style={[styles.peopleModeUnderline, underline]} />
+    </View>
+  );
 }
 
 export function PresenceDot({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -53,38 +133,55 @@ export function InterestTags({ value, compact = false, limit = 3 }: {
 export function WaveButton({ sent, busy, onPress, compact = false }: {
   sent: boolean; busy: boolean; onPress: () => void; compact?: boolean;
 }) {
+  const reduced = useReducedMotion();
   const rotate = useSharedValue(0);
-  const anim = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotate.get()}deg` }] }));
+  const sentScale = useSharedValue(1);
+  const wasSent = useRef(sent);
+  useEffect(() => {
+    const newlySent = sent && !wasSent.current;
+    wasSent.current = sent;
+    if (!newlySent || reduced) return;
+    sentScale.set(0.9);
+    sentScale.set(withSpring(1, { duration: 260, dampingRatio: 0.62 }));
+  }, [sent, sentScale, reduced]);
+  const handAnim = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotate.get()}deg` }] }));
+  const sentAnim = useAnimatedStyle(() => ({ transform: [{ scale: sentScale.get() }] }));
   const press = () => {
-    rotate.set(withSequence(
-      withTiming(-18, { duration: 70, easing: EASE_OUT }),
-      withTiming(16, { duration: 80, easing: EASE_OUT }),
-      withTiming(0, { duration: 100, easing: EASE_OUT }),
-    ));
+    if (!reduced) {
+      rotate.set(withSequence(
+        withTiming(-18, { duration: 70, easing: EASE_OUT }),
+        withTiming(16, { duration: 80, easing: EASE_OUT }),
+        withTiming(0, { duration: 100, easing: EASE_OUT }),
+      ));
+    }
     onPress();
   };
   return (
-    <PressableScale onPress={press} disabled={busy || sent} style={[styles.waveBtn, compact && styles.waveBtnCompact, sent && styles.waveBtnSent]}>
-      <Animated.Text style={[{ fontSize: compact ? 12 : 14 }, anim]}>{sent ? '✓' : '👋'}</Animated.Text>
-      <Text style={[styles.waveText, compact && styles.waveTextCompact, sent && styles.waveTextSent]}>
-        {busy ? 'Sending…' : sent ? 'Sent' : 'Wave'}
-      </Text>
-    </PressableScale>
+    <Animated.View style={sentAnim}>
+      <PressableScale onPress={press} disabled={busy || sent} style={[styles.waveBtn, compact && styles.waveBtnCompact, sent && styles.waveBtnSent]}>
+        <Animated.Text style={[{ fontSize: compact ? 12 : 14 }, handAnim]}>👋</Animated.Text>
+        <Text style={[styles.waveText, compact && styles.waveTextCompact, sent && styles.waveTextSent]}>
+          {busy ? 'Sending…' : sent ? 'Sent' : 'Wave'}
+        </Text>
+      </PressableScale>
+    </Animated.View>
   );
 }
 
-export function EdgeFadeScroll({ children, contentContainerStyle, style }: {
+export function EdgeFadeScroll({ children, contentContainerStyle, style, showLeftFade = true, showRightFade = true }: {
   children: React.ReactNode;
   contentContainerStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
+  showLeftFade?: boolean;
+  showRightFade?: boolean;
 }) {
   return (
     <View style={[styles.edgeWrap, style]}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.edgeContent, contentContainerStyle]}>
         {children}
       </ScrollView>
-      <LinearGradient pointerEvents="none" colors={[Colors.teal, 'rgba(11,61,58,0)']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.fadeLeft} />
-      <LinearGradient pointerEvents="none" colors={['rgba(11,61,58,0)', Colors.teal]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.fadeRight} />
+      {showLeftFade && <LinearGradient pointerEvents="none" colors={[Colors.teal, 'rgba(11,61,58,0)']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.fadeLeft} />}
+      {showRightFade && <LinearGradient pointerEvents="none" colors={['rgba(11,61,58,0)', Colors.teal]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.fadeRight} />}
     </View>
   );
 }
@@ -113,7 +210,7 @@ export function GlassSearchBar({ value, onChange, onSubmit, onClear, placeholder
   }));
   return (
     <Animated.View style={[styles.searchShell, anim]}>
-      <BlurView intensity={18} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+      {Platform.OS !== 'web' && <BlurView intensity={18} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />}
       <SearchGlyph />
       <TextInput
         value={value}
@@ -215,6 +312,17 @@ export function PeopleFilterSheet({ visible, onClose, course, setCourse, year, s
 }
 
 const styles = StyleSheet.create({
+  peopleModeBar: {
+    height: 40, flexDirection: 'row', position: 'relative',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(247,244,232,0.12)',
+  },
+  peopleModeItem: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 9 },
+  peopleModeText: { fontSize: 13.5, lineHeight: 20, fontWeight: '500', letterSpacing: 0.1 },
+  peopleModeTextActive: { fontWeight: '700' },
+  peopleModeUnderline: {
+    position: 'absolute', bottom: 0, height: 3, borderRadius: 2, backgroundColor: Colors.gold,
+    shadowColor: Colors.gold, shadowOpacity: 0.45, shadowRadius: 6, shadowOffset: { width: 0, height: 1 },
+  },
   presenceDot: {
     width: 12, height: 12, borderRadius: 6, backgroundColor: '#4ADE80',
     borderWidth: 2, borderColor: Colors.tealDeep,
@@ -230,7 +338,7 @@ const styles = StyleSheet.create({
   waveBtn: {
     minHeight: 36, borderRadius: Radius.pill, paddingHorizontal: 12,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
-    backgroundColor: 'rgba(11,61,58,0.07)', borderWidth: 1, borderColor: 'rgba(11,61,58,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.46)', borderWidth: 1, borderColor: 'rgba(11,61,58,0.14)',
   },
   waveBtnCompact: { minHeight: 34, paddingHorizontal: 10 },
   waveBtnSent: { backgroundColor: Colors.teal, borderColor: Colors.teal },
@@ -252,10 +360,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(247,244,232,0.12)',
   },
   clearText: { color: Colors.cream, fontSize: 18, fontWeight: '700', marginTop: -2 },
-  fabWrap: { position: 'absolute', right: 16, bottom: 18, zIndex: 20 },
+  fabWrap: { position: 'absolute', right: 24, bottom: 24, zIndex: 20 },
   fab: {
     width: 56, height: 56, borderRadius: 28, backgroundColor: Colors.gold,
     alignItems: 'center', justifyContent: 'center', ...Shadows.glowGold,
+    shadowOpacity: 0.48, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 8,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.45)',
   },
   sheetOverlay: { flex: 1, backgroundColor: 'rgba(8,48,46,0.35)', justifyContent: 'flex-end' },

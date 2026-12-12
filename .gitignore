@@ -42,3 +42,6 @@ example
 /ios
 /android
 fcm-key.json
+
+# local build artifacts
+artifacts/
