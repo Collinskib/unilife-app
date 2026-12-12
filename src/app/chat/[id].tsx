@@ -330,8 +330,6 @@ export default function ChatThread() {
   const canFwdSel = items.some((m) => sel.has(m.id) && !m.deleted);
   const canInfoSel = !!selOne && selOne.sender_id === user?.id && !selOne.deleted
     && selOne.status !== 'sending' && selOne.status !== 'failed';
-  const canReactSel = !!selOne && !selOne.deleted
-    && selOne.status !== 'sending' && selOne.status !== 'failed';
 
   const doForward = async (t: ForwardTarget) => {
     const msgs = fwdMsgs ?? [];
@@ -580,6 +578,24 @@ export default function ChatThread() {
                           </Text>
                         )}
                       </View>
+                      {sel.size === 1 && sel.has(m.id) && !m.deleted && m.status !== 'sending' && m.status !== 'failed' && (
+                        <View style={[s.rxBar, s.rxBarFloat, mine ? { right: 0 } : { left: 0 }]}>
+                          {QUICK_REACTIONS.map((emoji) => {
+                            const active = !!m.reactions?.some((rx) => rx.emoji === emoji && rx.mine);
+                            return (
+                              <Pressable
+                                key={emoji}
+                                onPress={() => void reactTo(m, emoji)}
+                                hitSlop={6}
+                                accessibilityLabel={`React ${emoji}`}
+                                style={({ pressed }) => [s.rxChoice, active && s.rxChoiceOn, pressed && { transform: [{ scale: 1.18 }] }]}
+                              >
+                                <Text style={s.rxChoiceTxt}>{emoji}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      )}
                       {!!m.reactions?.length && !m.deleted && (
                         <View style={[s.rxRow, mine ? s.rxRowMine : s.rxRowTheirs]}>
                           {m.reactions.map((rx) => (
@@ -679,27 +695,6 @@ export default function ChatThread() {
 
           </View>
 
-          {/* Quick reactions — long-press a bubble and this bar docks above the composer */}
-          {canReactSel && selOne && (
-            <View style={s.rxBarWrap} pointerEvents="box-none">
-              <View style={s.rxBar}>
-                {QUICK_REACTIONS.map((emoji) => {
-                  const active = !!selOne.reactions?.some((rx) => rx.emoji === emoji && rx.mine);
-                  return (
-                    <Pressable
-                      key={emoji}
-                      onPress={() => void reactTo(selOne, emoji)}
-                      hitSlop={6}
-                      accessibilityLabel={`React ${emoji}`}
-                      style={({ pressed }) => [s.rxChoice, active && s.rxChoiceOn, pressed && { transform: [{ scale: 1.18 }] }]}
-                    >
-                      <Text style={s.rxChoiceTxt}>{emoji}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          )}
         </View>
 
         {replying && (
@@ -943,8 +938,8 @@ const s = StyleSheet.create({
   rxTxt: { fontSize: 12, color: Colors.ink, fontWeight: '600' },
 
   // quick-reaction bar docked above the composer while a message is selected
-  rxBarWrap: {
-    position: 'absolute', bottom: 6, left: 0, right: 0, alignItems: 'center', zIndex: 20,
+  rxBarFloat: {
+    position: 'absolute', top: -46, zIndex: 30, elevation: 12,
   },
   rxBar: {
     flexDirection: 'row', gap: 2, backgroundColor: 'rgba(8,48,46,0.92)',
