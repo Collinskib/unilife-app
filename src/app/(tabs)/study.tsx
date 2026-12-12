@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSharedValue } from 'react-native-reanimated';
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useCampus } from '@/lib/campus';
@@ -25,6 +25,7 @@ export default function Study() {
   const [aq, setAq] = useState({ title: '', body: '', course: '', subject: '' });
   const scrollY = useSharedValue(0);
   const campus = useCampus();
+  const insets = useSafeAreaInsets();
 
   const load = async (search = q) => {
     try {
@@ -124,39 +125,47 @@ export default function Study() {
       </ScrollView>
 
       <Modal visible={showNew} transparent animationType="slide" onRequestClose={() => setShowNew(false)}>
-        <Pressable style={styles.modalBg} onPress={() => setShowNew(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.modalTitle}>New study group</Text>
-            <Input placeholder="Group name *" value={nf.name} onChangeText={v => setNf(p => ({ ...p, name: v }))} />
-            <Input placeholder="Course (e.g. BSc CS)" value={nf.course} onChangeText={v => setNf(p => ({ ...p, course: v }))} />
-            <Input placeholder="Subject" value={nf.subject} onChangeText={v => setNf(p => ({ ...p, subject: v }))} />
-            <Input placeholder="What do you study together?" value={nf.description} onChangeText={v => setNf(p => ({ ...p, description: v }))} multiline />
-            <Pressable style={styles.pubRow} onPress={() => setIsPublic(p => !p)}>
-              <View style={[styles.checkbox, isPublic && { backgroundColor: Colors.gold, borderColor: Colors.gold }]}>{isPublic && <Text style={{ color: Colors.tealDeep, fontWeight: '900' }}>✓</Text>}</View>
-              <Text style={styles.pubText}>Public — anyone can join</Text>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <Pressable style={styles.modalBg} onPress={() => setShowNew(false)}>
+            <Pressable style={[styles.modalCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>
+                <Text style={styles.modalTitle}>New study group</Text>
+                <Input placeholder="Group name *" value={nf.name} onChangeText={v => setNf(p => ({ ...p, name: v }))} />
+                <Input placeholder="Course (e.g. BSc CS)" value={nf.course} onChangeText={v => setNf(p => ({ ...p, course: v }))} />
+                <Input placeholder="Subject" value={nf.subject} onChangeText={v => setNf(p => ({ ...p, subject: v }))} />
+                <Input placeholder="What do you study together?" value={nf.description} onChangeText={v => setNf(p => ({ ...p, description: v }))} multiline />
+                <Pressable style={styles.pubRow} onPress={() => setIsPublic(p => !p)}>
+                  <View style={[styles.checkbox, isPublic && { backgroundColor: Colors.gold, borderColor: Colors.gold }]}>{isPublic && <Text style={{ color: Colors.tealDeep, fontWeight: '900' }}>✓</Text>}</View>
+                  <Text style={styles.pubText}>Public — anyone can join</Text>
+                </Pressable>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                  <Button title="Cancel" kind="ghost" onPress={() => setShowNew(false)} />
+                  <Button title={creating ? 'Creating…' : 'Create group'} kind="gold" onPress={createGroup} />
+                </View>
+              </ScrollView>
             </Pressable>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <Button title="Cancel" kind="ghost" onPress={() => setShowNew(false)} />
-              <Button title={creating ? 'Creating…' : 'Create group'} kind="gold" onPress={createGroup} />
-            </View>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={showAsk} transparent animationType="slide" onRequestClose={() => setShowAsk(false)}>
-        <Pressable style={styles.modalBg} onPress={() => setShowAsk(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.modalTitle}>Ask the class</Text>
-            <Input placeholder="Question title *" value={aq.title} onChangeText={v => setAq(p => ({ ...p, title: v }))} />
-            <Input placeholder="Details *" value={aq.body} onChangeText={v => setAq(p => ({ ...p, body: v }))} multiline />
-            <Input placeholder="Course (e.g. BSc CS)" value={aq.course} onChangeText={v => setAq(p => ({ ...p, course: v }))} />
-            <Input placeholder="Subject" value={aq.subject} onChangeText={v => setAq(p => ({ ...p, subject: v }))} />
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <Button title="Cancel" kind="ghost" onPress={() => setShowAsk(false)} />
-              <Button title={asking ? 'Posting…' : 'Post question'} kind="gold" onPress={askQuestion} />
-            </View>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <Pressable style={styles.modalBg} onPress={() => setShowAsk(false)}>
+            <Pressable style={[styles.modalCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>
+                <Text style={styles.modalTitle}>Ask the class</Text>
+                <Input placeholder="Question title *" value={aq.title} onChangeText={v => setAq(p => ({ ...p, title: v }))} />
+                <Input placeholder="Details *" value={aq.body} onChangeText={v => setAq(p => ({ ...p, body: v }))} multiline />
+                <Input placeholder="Course (e.g. BSc CS)" value={aq.course} onChangeText={v => setAq(p => ({ ...p, course: v }))} />
+                <Input placeholder="Subject" value={aq.subject} onChangeText={v => setAq(p => ({ ...p, subject: v }))} />
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                  <Button title="Cancel" kind="ghost" onPress={() => setShowAsk(false)} />
+                  <Button title={asking ? 'Posting…' : 'Post question'} kind="gold" onPress={askQuestion} />
+                </View>
+              </ScrollView>
+            </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -172,7 +181,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   rowCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: Colors.cream, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg, padding: 18, gap: 10 },
+  modalCard: { backgroundColor: Colors.cream, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg, padding: 18, paddingBottom: 0, maxHeight: '92%' },
   modalTitle: { fontSize: 18, fontWeight: '800', color: Colors.ink, marginBottom: 2 },
   pubRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: 'rgba(26,46,44,0.35)', alignItems: 'center', justifyContent: 'center' },
