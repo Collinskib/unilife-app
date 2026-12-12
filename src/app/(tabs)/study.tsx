@@ -80,6 +80,12 @@ export default function Study() {
       <Header user={user} scrollY={scrollY} />
       <ScrollView style={{ flex: 1 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Text style={styles.title}>Study</Text>
+        <View style={styles.campusBar}>
+          <Text style={styles.campusBarTxt} numberOfLines={1}>
+            📍 Showing: <Text style={styles.campusBarName}>{campus.id === null ? 'All universities' : campus.name}</Text>
+          </Text>
+          <Text style={styles.campusBarHint}>change with the pill at the top</Text>
+        </View>
         <View style={styles.searchRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Input placeholder="Search groups & questions…" value={q} onChangeText={setQ} onSubmitEditing={() => load(q)} returnKeyType="search" />
@@ -183,6 +189,14 @@ export default function Study() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.teal },
   title: { color: Colors.cream, fontSize: 24, fontWeight: '800' },
+  campusBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: 'rgba(245,184,0,0.12)', borderWidth: 1, borderColor: 'rgba(245,184,0,0.4)',
+    borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 9,
+  },
+  campusBarTxt: { color: Colors.cream, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  campusBarName: { color: Colors.gold, fontWeight: '800' },
+  campusBarHint: { color: Colors.muted, fontSize: 10.5, marginLeft: 'auto', flexShrink: 0 },
   searchRow: { flexDirection: 'row', gap: 8 },
   cardTitle: { fontSize: 15.5, fontWeight: '800', color: Colors.ink },
   meta: { fontSize: 12, color: 'rgba(26,46,44,0.6)', fontWeight: '600' },

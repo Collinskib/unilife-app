@@ -64,9 +64,7 @@ export default function Profile() {
     });
   }, [user]);
 
-  const uni = meta.universities.find(u => u.id === f.university_id);
   const county = meta.counties.find(c => c.id === f.county_id);
-  const needsUni = !user?.university?.id;
 
   // Photo flow (ported from nipange): pick → crop/edit → 640px JPEG → base64.
   const pickPhoto = async () => {
@@ -142,13 +140,6 @@ export default function Profile() {
           </View>
         </Card>
 
-        {needsUni && !editing && (
-          <Card style={{ backgroundColor: Colors.gold }}>
-            <Text style={{ color: Colors.tealDeep, fontWeight: '700', fontSize: 13 }}>
-              Finish your profile — pick your university so we can show you the right events and people.
-            </Text>
-          </Card>
-        )}
         {!!msg && <Card><Text style={{ color: Colors.teal, fontWeight: '700' }}>{msg}</Text></Card>}
 
         {editing ? (
@@ -176,7 +167,6 @@ export default function Profile() {
             </View>
             <View><Text style={styles.label}>Name</Text><Input value={f.name} onChangeText={v => setF(p => ({ ...p, name: v }))} /></View>
             <View><Text style={styles.label}>Username</Text><Input value={f.username} onChangeText={v => setF(p => ({ ...p, username: v }))} autoCapitalize="none" /></View>
-            <MiniPicker label="University" value={uni?.name} placeholder="Pick your university" options={meta.universities} onPick={(o: any) => setF(p => ({ ...p, university_id: o.id }))} />
             <MiniPicker label="Home county" value={county?.name} placeholder="Pick your county" options={meta.counties} onPick={(o: any) => setF(p => ({ ...p, county_id: o.id }))} />
             <View><Text style={styles.label}>Course</Text><Input value={f.course} onChangeText={v => setF(p => ({ ...p, course: v }))} /></View>
             <View><Text style={styles.label}>Year of study</Text><Input value={f.year_of_study} onChangeText={v => setF(p => ({ ...p, year_of_study: v }))} keyboardType="number-pad" /></View>

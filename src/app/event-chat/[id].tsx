@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BlurTargetView, BlurView } from 'expo-blur';
+import { BlurView } from 'expo-blur';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
@@ -88,7 +88,6 @@ export default function EventChat() {
   const [recording, setRecording] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
   const lastId = useRef(0);
-  const listBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const seenIds = useRef<Set<number> | null>(null);
   const [headH, setHeadH] = useState(56);
   const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -418,7 +417,7 @@ export default function EventChat() {
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={s.threadArea}>
-          <BlurTargetView ref={listBlurTarget} style={s.blurTarget}>
+          <View style={s.blurTarget}>
             <FlatList
               ref={flat}
               data={rows}
@@ -525,11 +524,9 @@ export default function EventChat() {
                 );
               }}
             />
-          </BlurTargetView>
+          </View>
           <View style={s.floatingHead} onLayout={(e) => setHeadH(e.nativeEvent.layout.height)}>
             <BlurView
-              blurTarget={listBlurTarget}
-              blurMethod="dimezisBlurViewSdk31Plus"
               intensity={40}
               tint="default"
               pointerEvents="none"
@@ -735,7 +732,7 @@ const s = StyleSheet.create({
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, overflow: 'hidden',
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(247,244,232,0.14)',
   },
-  headScrim: { backgroundColor: 'rgba(11,61,58,0.55)' },
+  headScrim: { backgroundColor: 'rgba(11,61,58,0.78)' },
   head: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
     paddingVertical: 8, backgroundColor: 'transparent',

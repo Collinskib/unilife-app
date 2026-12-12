@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Animated, {
   interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring,
 } from 'react-native-reanimated';
@@ -7,7 +7,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'rea
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import type { SharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BlurTargetView, BlurView } from 'expo-blur';
+import { BlurView } from 'expo-blur';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { Avatar, Empty, Header, Segmented } from '@/components/ui';
@@ -96,7 +96,6 @@ export default function Chats() {
   const [entranceActive, setEntranceActive] = useState(false);
   const [delTarget, setDelTarget] = useState<{ kind: 'conversation' | 'event'; id: number; name: string } | null>(null);
   const scrollY = useSharedValue(0);
-  const listBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [ctrlH, setCtrlH] = useState(116);
   const entranceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -216,7 +215,7 @@ export default function Chats() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Header user={user} scrollY={scrollY} campusPicker={false} />
       <View style={styles.listShell}>
-        <BlurTargetView ref={listBlurTarget} style={styles.blurTarget}>
+        <View style={styles.blurTarget}>
           <FlatList
             data={tab === 'Chats' ? d.conversations : d.groups}
             keyExtractor={x => String(x.id)}
@@ -227,11 +226,9 @@ export default function Chats() {
             contentContainerStyle={{ paddingHorizontal: 16, paddingTop: ctrlH + 14, paddingBottom: 16 }}
             ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — join an event to open its chat.'} />}
           />
-        </BlurTargetView>
+        </View>
         <View style={styles.floatingControls} onLayout={(e) => setCtrlH(e.nativeEvent.layout.height)}>
           <BlurView
-            blurTarget={listBlurTarget}
-            blurMethod="dimezisBlurViewSdk31Plus"
             intensity={30}
             tint="default"
             pointerEvents="none"
@@ -276,7 +273,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden', borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(247,244,232,0.12)',
   },
-  headerScrim: { backgroundColor: 'rgba(11,61,58,0.55)' },
+  headerScrim: { backgroundColor: 'rgba(11,61,58,0.78)' },
   controlsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 10 },
 
   // rows — cards float on the teal with air around them
