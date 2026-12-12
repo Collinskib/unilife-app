@@ -228,9 +228,9 @@ export default function Home() {
           </View>
           <View style={styles.personInfo}>
             <Text style={styles.splitName} numberOfLines={1}>{p.name}{p.is_verified ? ' ✓' : ''}</Text>
-            <Text style={styles.splitDetail} numberOfLines={2}>{[p.course, p.year_of_study && `Year ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
-            <InterestTags value={p.interests} limit={3} />
-            {!!p.fun_fact && <Text style={styles.splitFact} numberOfLines={2}>✧ {p.fun_fact}</Text>}
+            <Text style={styles.splitDetail} numberOfLines={1}>{[p.course, p.year_of_study && `Year ${p.year_of_study}`].filter(Boolean).join(' · ')}</Text>
+            <InterestTags value={p.interests} compact limit={2} />
+            {!!p.fun_fact && <Text style={styles.splitFact} numberOfLines={1}>✧ {p.fun_fact}</Text>}
             <Text style={styles.splitUni} numberOfLines={1}>{p.university}</Text>
             <Pressable onPress={() => follow(p)} style={[styles.followBtn, p.following && { backgroundColor: Colors.teal }]}>
               <Text style={[styles.followTxt, p.following && { color: Colors.gold }]}>{p.following ? 'Following' : 'Follow'}</Text>
@@ -458,12 +458,12 @@ const styles = StyleSheet.create({
   splitImg: { width: '100%', height: '100%' },
   splitPh: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.teal },
   splitInfo: { flex: 1, paddingVertical: 4, paddingRight: 4, gap: 4 },
-  personCard: { padding: 0, overflow: 'hidden', flexDirection: 'row', minHeight: 202, ...Shadows.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(26,46,44,0.06)' },
-  personMedia: { width: '42%', minHeight: 202, backgroundColor: Colors.teal, overflow: 'hidden' },
-  personImg: { width: '100%', height: '100%', minHeight: 202 },
+  personCard: { padding: 0, overflow: 'hidden', flexDirection: 'row', height: 200, ...Shadows.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(26,46,44,0.06)' },
+  personMedia: { width: '42%', backgroundColor: Colors.teal, overflow: 'hidden' },
+  personImg: { width: '100%', height: '100%' },
   personInitial: { fontSize: 44, color: Colors.gold, fontWeight: '900' },
   personPresence: { position: 'absolute', left: 10, bottom: 10 },
-  personInfo: { flex: 1, paddingHorizontal: 13, paddingVertical: 12, gap: 5 },
+  personInfo: { flex: 1, paddingHorizontal: 13, paddingVertical: 10, gap: 4 },
   splitTag: { fontSize: 15, fontWeight: '700', color: 'rgba(26,46,44,0.55)' },
   splitName: { fontSize: 19, fontWeight: '800', color: Colors.ink, lineHeight: 22 },
   splitDetail: { fontSize: 13.5, fontWeight: '600', color: '#1c2926', lineHeight: 17 },
