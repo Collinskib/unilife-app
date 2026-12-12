@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BlurTargetView, BlurView } from 'expo-blur';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
@@ -16,6 +17,8 @@ import ImageEditor from '@/components/ImageEditor';
 import AttachSheet from '@/components/AttachSheet';
 import MenuSheet, { type MenuItem } from '@/components/MenuSheet';
 import ForwardPicker, { type ForwardTarget } from '@/components/ForwardPicker';
+import { ChatDateDivider, MessageEntrance, SendButton, useChatAutoScroll } from '@/components/chatFx';
+import { haptic } from '@/components/motion';
 import { Colors } from '@/constants/theme';
 
 type PendingPayload = {
@@ -28,7 +31,7 @@ type Msg = MediaMsg & {
   status?: 'sending' | 'failed' | 'sent' | 'delivered' | 'read';
   localUri?: string;
   pending?: PendingPayload;
-  edited?: boolean; deleted?: boolean;
+  edited?: boolean; deleted?: boolean; entering?: boolean;
   reply?: { id: number; mine: boolean; name: string; body: string; kind?: string | null; deleted?: boolean } | null;
 };
 type Presence = { online: boolean; lastSeen?: string | null };
@@ -85,7 +88,9 @@ export default function ChatThread() {
   const [reportFor, setReportFor] = useState<Msg | null>(null);
   const [fwdMsgs, setFwdMsgs] = useState<Msg[] | null>(null);
   const lastId = useRef(0);
-  const flat = useRef<FlatList>(null);
+  const listBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
+  const seenIds = useRef<Set<number> | null>(null);
+  const [headH, setHeadH] = useState(56);
   const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const [recording, setRecording] = useState(false);
@@ -94,6 +99,7 @@ export default function ChatThread() {
   const load = useCallback(async () => {
     try {
       const d = await api.get(`/chat/${id}${lastId.current ? `?after=${lastId.current}` : ''}`);
+      const initialSync = seenIds.current === null;
       if (d.messages?.length) {
         lastId.current = Math.max(lastId.current, d.messages[d.messages.length - 1].id);
         // An in-flight poll can re-return a message an optimistic send just
@@ -101,9 +107,18 @@ export default function ChatThread() {
         setItems((old) => {
           const seen = new Set(old.map((m) => m.id));
           const fresh = d.messages.filter((m: Msg) => !seen.has(m.id));
+          if (initialSync) {
+            seenIds.current = new Set([...old, ...fresh].map((m) => m.id));
+          } else {
+            fresh.forEach((m: Msg) => {
+              if (!seenIds.current?.has(m.id)) m.entering = true;
+              seenIds.current?.add(m.id);
+            });
+          }
           return fresh.length ? [...old, ...fresh] : old;
         });
       }
+      if (initialSync && !seenIds.current) seenIds.current = new Set();
       // Upgrade ticks + reflect edits/deletes on already-rendered bubbles.
       if (d.updates) {
         setItems((old) => old.map((m) => {
@@ -160,6 +175,8 @@ export default function ChatThread() {
       pending: { body: b, att: a, once: vo, reply: rep?.id ?? null },
     };
     /* eslint-enable react-hooks/purity */
+    temp.entering = true;
+    seenIds.current?.add(temp.id);
     setItems((old) => [...old, temp]);
     void deliver(temp);
   };
@@ -179,12 +196,13 @@ export default function ChatThread() {
         ? await apiUpload(`/chat/${id}`, { uri: p.att.uri, name: p.att.name, type: p.att.mime }, fields)
         : await api.post(`/chat/${id}`, fields);
       if (d.message) {
+        haptic.success();
         lastId.current = Math.max(lastId.current, d.message.id);
         setItems((old) => {
           // Drop the temp bubble; if a poll already fetched the real message,
           // collapse to a single copy.
           const rest = old.filter((x) => x.id !== m.id && x.id !== d.message.id);
-          return [...rest, d.message as Msg];
+          return [...rest, { ...(d.message as Msg), entering: m.entering }];
         });
       } else {
         mark({ status: 'failed' });
@@ -396,8 +414,10 @@ export default function ChatThread() {
     );
   };
 
-  // Day separators + sender grouping (tighten tails inside a run).
-  type Row = { key: string; sep: string } | { key: string; msg: Msg; last: boolean };
+  // Day separators + sender grouping. Consecutive same-sender bubbles form a
+  // compact tower: avatar closes the run and only the final bubble carries time.
+  type Row = { key: string; sep: string } | { key: string; msg: Msg; first: boolean; last: boolean };
+  const { flat, onContentSizeChange } = useChatAutoScroll<Row>();
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     items.forEach((m, i) => {
@@ -406,12 +426,13 @@ export default function ChatThread() {
       const next = items[i + 1];
       const newDay = !prev || dayLabel(prev.at) !== sep;
       if (newDay && sep) out.push({ key: `sep-${m.id}`, sep });
-      const mine = m.sender_id === user?.id;
-      const last = !next || (next.sender_id === user?.id) !== mine || dayLabel(next.at) !== sep;
-      out.push({ key: `m-${m.id}`, msg: m, last });
+      const first = newDay || prev.sender_id !== m.sender_id;
+      const last = !next || next.sender_id !== m.sender_id || dayLabel(next.at) !== sep;
+      out.push({ key: `m-${m.id}`, msg: m, first, last });
     });
     return out;
-  }, [items, user?.id]);
+  }, [items]);
+
 
   const sub = presenceLabel(presence, typing);
   const canSend = !!(body.trim() || att);
@@ -419,127 +440,163 @@ export default function ChatThread() {
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={s.head}>
-          {selecting ? (
-            <>
-              <Pressable onPress={() => setSel(new Set())} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                <Text style={s.back}>✕</Text>
-              </Pressable>
-              <Text style={s.headTitle}>{sel.size} selected</Text>
-              <View style={{ flex: 1 }} />
-              {canReplySel && (
-                <Pressable onPress={replySel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                  <Text style={s.menuDots}>↩</Text>
-                </Pressable>
-              )}
-              {canRepSel && (
-                <Pressable onPress={repSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                  <Text style={s.menuDots}>⚑</Text>
-                </Pressable>
-              )}
-              {canEditSel && (
-                <Pressable onPress={editSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                  <Text style={s.menuDots}>✏️</Text>
-                </Pressable>
-              )}
-              {canFwdSel && (
-                <Pressable onPress={() => setFwdMsgs(items.filter((m) => sel.has(m.id) && !m.deleted))} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                  <Text style={s.menuDots}>➦</Text>
-                </Pressable>
-              )}
-              <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                <Text style={s.menuDots}>🗑</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <Pressable onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                <Text style={s.back}>‹</Text>
-              </Pressable>
-              <Pressable style={({ pressed }) => [s.who, pressed && { opacity: 0.75 }]} onPress={() => other && router.push(`/person/${other.id}`)}>
-                <View>
-                  <Avatar uri={mediaUrl(other?.avatar)} name={other?.name} size={38} />
-                  {sub.live && <View style={s.onlineDot} />}
+        <View style={s.threadArea}>
+          <BlurTargetView ref={listBlurTarget} style={s.blurTarget}>
+            <FlatList
+              ref={flat} data={rows}
+              keyExtractor={(r) => r.key}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 12, paddingTop: headH + 10, paddingBottom: 10, flexGrow: 1 }}
+              onContentSizeChange={(w, h) => onContentSizeChange(w, h, items.length > 0)}
+              ListEmptyComponent={
+                <View style={s.empty}>
+                  <Text style={{ fontSize: 44 }}>👋</Text>
+                  <Text style={s.emptyTxt}>{other ? `Say hi to ${other.name}!` : 'Say hi!'}</Text>
                 </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={s.headTitle}>{other?.name ?? 'Chat'}</Text>
-                  {!!sub.text && (
-                    <Text numberOfLines={1} style={[s.presence, sub.live && { color: Colors.gold }]}>
-                      {muted ? `🔇 ${sub.text}` : sub.text}
-                    </Text>
-                  )}
-                </View>
-              </Pressable>
-              <Pressable onPress={() => setMenuOpen(true)} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
-                <Text style={s.menuDots}>⋮</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-
-        <FlatList
-          ref={flat} data={rows}
-          keyExtractor={(r) => r.key}
-          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10, flexGrow: 1 }}
-          onContentSizeChange={() => flat.current?.scrollToEnd({ animated: false })}
-          ListEmptyComponent={
-            <View style={s.empty}>
-              <Text style={{ fontSize: 44 }}>👋</Text>
-              <Text style={s.emptyTxt}>{other ? `Say hi to ${other.name}!` : 'Say hi!'}</Text>
-            </View>
-          }
-          renderItem={({ item: r }) => {
-            if ('sep' in r) return <View style={s.dayWrap}><Text style={s.day}>{r.sep}</Text></View>;
-            const m = r.msg;
-            const mine = m.sender_id === user?.id;
-            return (
-              <View style={[s.row, mine && { justifyContent: 'flex-end' }, r.last ? { marginBottom: 8 } : { marginBottom: 2 }, sel.has(m.id) && s.rowSel]}>
-                <Pressable
-                  onLongPress={() => { if (!selecting && m.status !== 'sending' && m.status !== 'failed') setSel(new Set([m.id])); }}
-                  onPress={() => {
-                    if (selecting) toggleSel(m);
-                    else if (m.status === 'failed' && m.pending) void deliver(m);
-                  }}
-                  delayLongPress={350}>
-                  <View style={[s.bubble, mine ? s.mine : s.theirs, r.last && (mine ? s.mineTail : s.theirsTail), m.deleted && s.bubbleDel]}>
-                    {m.deleted ? (
-                      <Text style={[s.delTxt, mine ? s.mineTxt : s.theirTxt]}>🚫 This message was deleted</Text>
-                    ) : (
-                      <>
-                        {m.reply && (
-                          <Pressable onPress={() => {
-                            const idx = rows.findIndex((x) => 'msg' in x && x.msg.id === m.reply!.id);
-                            if (idx >= 0) flat.current?.scrollToIndex({ index: idx, viewPosition: 0.5 });
-                          }} style={[s.quote, mine ? s.quoteMine : s.quoteTheirs]}>
-                            <Text style={[s.quoteName, mine ? s.quoteTxtMine : s.quoteNameTheirs]} numberOfLines={1}>
-                              {m.reply.mine ? 'You' : m.reply.name}
-                            </Text>
-                            <Text style={[s.quoteBody, mine ? s.quoteTxtMine : s.quoteBodyTheirs]} numberOfLines={2}>
-                              {replyPreview(m.reply)}
-                            </Text>
-                          </Pressable>
+              }
+              renderItem={({ item: r }) => {
+                if ('sep' in r) return <ChatDateDivider label={r.sep} />;
+                const m = r.msg;
+                const mine = m.sender_id === user?.id;
+                const meta = [r.last ? m.time : '', m.edited ? 'edited' : ''].filter(Boolean).join(' · ');
+                const showMeta = !!meta || (mine && (m.status === 'sending' || m.status === 'failed'));
+                return (
+                  <MessageEntrance
+                    mine={mine}
+                    animate={!!m.entering}
+                    onEntered={() => { m.entering = false; }}
+                    style={[s.row, r.last ? { marginBottom: 8 } : { marginBottom: 2 }, sel.has(m.id) && s.rowSel]}
+                  >
+                    <Pressable
+                      onLongPress={() => { if (!selecting && m.status !== 'sending' && m.status !== 'failed') setSel(new Set([m.id])); }}
+                      onPress={() => {
+                        if (selecting) toggleSel(m);
+                        else if (m.status === 'failed' && m.pending) void deliver(m);
+                      }}
+                      delayLongPress={350}
+                      style={[s.rowPress, mine && { justifyContent: 'flex-end' }]}
+                    >
+                      {!mine && (r.last ? (
+                        <Avatar uri={mediaUrl(other?.avatar)} name={other?.name} size={28} />
+                      ) : <View style={s.avatarSpace} />)}
+                      <View style={[
+                        s.bubble,
+                        mine ? s.mine : s.theirs,
+                        r.last && (mine ? s.mineTail : s.theirsTail),
+                        !r.last && (mine ? s.mineGrouped : s.theirsGrouped),
+                        m.deleted && s.bubbleDel,
+                      ]}>
+                        {m.deleted ? (
+                          <Text style={[s.delTxt, mine ? s.mineTxt : s.theirTxt]}>🚫 This message was deleted</Text>
+                        ) : (
+                          <>
+                            {m.reply && (
+                              <Pressable onPress={() => {
+                                const idx = rows.findIndex((x) => 'msg' in x && x.msg.id === m.reply!.id);
+                                if (idx >= 0) flat.current?.scrollToIndex({ index: idx, viewPosition: 0.5 });
+                              }} style={[s.quote, mine ? s.quoteMine : s.quoteTheirs]}>
+                                <Text style={[s.quoteName, mine ? s.quoteTxtMine : s.quoteNameTheirs]} numberOfLines={1}>
+                                  {m.reply.mine ? 'You' : m.reply.name}
+                                </Text>
+                                <Text style={[s.quoteBody, mine ? s.quoteTxtMine : s.quoteBodyTheirs]} numberOfLines={2}>
+                                  {replyPreview(m.reply)}
+                                </Text>
+                              </Pressable>
+                            )}
+                            {renderAttachment(m)}
+                            {m.body ? <Text style={mine ? s.mineTxt : s.theirTxt}>{m.body}</Text> : null}
+                            {(() => { const u = firstUrl(m.body); return u ? <LinkPreview url={u} mine={mine} /> : null; })()}
+                          </>
                         )}
-                        {renderAttachment(m)}
-                        {m.body ? <Text style={mine ? s.mineTxt : s.theirTxt}>{m.body}</Text> : null}
-                        {(() => { const u = firstUrl(m.body); return u ? <LinkPreview url={u} mine={mine} /> : null; })()}
-                      </>
-                    )}
-                    <Text style={[s.time, mine ? s.timeMine : s.timeTheirs]}>
-                      {m.time}{m.edited ? ' · edited' : ''}
-                      {mine && !m.deleted && (
-                        m.status === 'sending' ? <Text style={s.tickDim}>  ⏱</Text>
-                          : m.status === 'failed' ? <Text style={s.tickFail}>  ⚠ tap to retry</Text>
-                            : <Text style={m.status === 'read' ? s.tickRead : undefined}>
-                                {'  '}{m.status === 'sent' ? '✓' : '✓✓'}
-                              </Text>
+                        {showMeta && (
+                          <Text style={[s.time, mine ? s.timeMine : s.timeTheirs]}>
+                            {meta}
+                            {mine && !m.deleted && (
+                              m.status === 'sending' ? <Text style={s.tickDim}>  ⏱</Text>
+                                : m.status === 'failed' ? <Text style={s.tickFail}>  ⚠ tap to retry</Text>
+                                  : <Text style={m.status === 'read' ? s.tickRead : undefined}>
+                                      {'  '}{m.status === 'sent' ? '✓' : '✓✓'}
+                                    </Text>
+                            )}
+                          </Text>
+                        )}
+                      </View>
+                    </Pressable>
+                  </MessageEntrance>
+                );
+              }}
+            />
+          </BlurTargetView>
+          <View style={s.floatingHead} onLayout={(e) => setHeadH(e.nativeEvent.layout.height)}>
+            <BlurView
+              blurTarget={listBlurTarget}
+              blurMethod="dimezisBlurViewSdk31Plus"
+              intensity={40}
+              tint="dark"
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.headScrim]} />
+            <View style={s.head}>
+              {selecting ? (
+                <>
+                  <Pressable onPress={() => setSel(new Set())} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.back}>✕</Text>
+                  </Pressable>
+                  <Text style={s.headTitle}>{sel.size} selected</Text>
+                  <View style={{ flex: 1 }} />
+                  {canReplySel && (
+                    <Pressable onPress={replySel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.menuDots}>↩</Text>
+                    </Pressable>
+                  )}
+                  {canRepSel && (
+                    <Pressable onPress={repSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.menuDots}>⚑</Text>
+                    </Pressable>
+                  )}
+                  {canEditSel && (
+                    <Pressable onPress={editSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.menuDots}>✏️</Text>
+                    </Pressable>
+                  )}
+                  {canFwdSel && (
+                    <Pressable onPress={() => setFwdMsgs(items.filter((m) => sel.has(m.id) && !m.deleted))} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.menuDots}>➦</Text>
+                    </Pressable>
+                  )}
+                  <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.menuDots}>🗑</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Pressable onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.back}>‹</Text>
+                  </Pressable>
+                  <Pressable style={({ pressed }) => [s.who, pressed && { opacity: 0.75 }]} onPress={() => other && router.push(`/person/${other.id}`)}>
+                    <View>
+                      <Avatar uri={mediaUrl(other?.avatar)} name={other?.name} size={38} />
+                      {sub.live && <View style={s.onlineDot} />}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={s.headTitle}>{other?.name ?? 'Chat'}</Text>
+                      {!!sub.text && (
+                        <Text numberOfLines={1} style={[s.presence, sub.live && { color: Colors.gold }]}>
+                          {muted ? `🔇 ${sub.text}` : sub.text}
+                        </Text>
                       )}
-                    </Text>
-                  </View>
-                </Pressable>
-              </View>
-            );
-          }}
-        />
+                    </View>
+                  </Pressable>
+                  <Pressable onPress={() => setMenuOpen(true)} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.menuDots}>⋮</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+
+          </View>
+        </View>
 
         {replying && (
           <View style={s.editBar}>
@@ -588,6 +645,7 @@ export default function ChatThread() {
             </Pressable>
             <TextInput
               style={s.input} value={body} onChangeText={(t) => {
+                if (!body.trim() && t.trim()) haptic.light();
                 setBody(t);
                 const now = Date.now();
                 if (t.trim() && now - typingPing.current > 2500) {
@@ -598,9 +656,7 @@ export default function ChatThread() {
               placeholder="Message…" placeholderTextColor={Colors.muted} multiline
               onSubmitEditing={send} returnKeyType="send" blurOnSubmit />
             {canSend ? (
-              <Pressable onPress={send} hitSlop={8} style={({ pressed }) => [s.round, pressed && { opacity: 0.8 }]}>
-                <Text style={{ color: '#fff', fontSize: 17, fontWeight: '700', marginTop: -1 }}>↑</Text>
-              </Pressable>
+              <SendButton onPress={send} />
             ) : (
               <Pressable onPress={toggleRecord} hitSlop={8} style={({ pressed }) => [s.round, s.roundGhost, pressed && { opacity: 0.7 }]}>
                 <Text style={{ fontSize: 17 }}>🎤</Text>
@@ -687,10 +743,16 @@ export default function ChatThread() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.teal },
+  threadArea: { flex: 1, position: 'relative' },
+  blurTarget: { flex: 1 },
+  floatingHead: {
+    position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, overflow: 'hidden',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(247,244,232,0.14)',
+  },
+  headScrim: { backgroundColor: 'rgba(8,48,46,0.36)' },
   head: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
-    paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(247,244,232,0.12)',
-    backgroundColor: Colors.teal,
+    paddingVertical: 8, backgroundColor: 'transparent',
   },
   iconBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 },
   back: { fontSize: 30, color: Colors.gold, marginTop: -5 },
@@ -708,12 +770,20 @@ const s = StyleSheet.create({
     borderRadius: 99, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden',
   },
   row: { flexDirection: 'row' },
+  rowPress: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  avatarSpace: { width: 28, height: 28 },
   rowSel: { backgroundColor: 'rgba(245,184,0,0.12)', borderRadius: 14 },
-  bubble: { maxWidth: '78%', borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
-  mine: { backgroundColor: Colors.gold },
-  theirs: { backgroundColor: Colors.cream, borderWidth: 1, borderColor: 'rgba(26,46,44,0.08)' },
+  bubble: { maxWidth: '80%', borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+  mine: { backgroundColor: Colors.gold, alignSelf: 'flex-end' },
+  theirs: {
+    backgroundColor: Colors.cream, borderWidth: 1, borderColor: 'rgba(26,46,44,0.08)',
+    shadowColor: '#08302E', shadowOpacity: 0.14, shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 }, elevation: 3,
+  },
   mineTail: { borderBottomRightRadius: 5 },
   theirsTail: { borderBottomLeftRadius: 5 },
+  mineGrouped: { borderBottomRightRadius: 10 },
+  theirsGrouped: { borderBottomLeftRadius: 10 },
   mineTxt: { color: Colors.tealDeep, fontSize: 15.5, lineHeight: 21 },
   theirTxt: { color: Colors.ink, fontSize: 15.5, lineHeight: 21 },
   time: { fontSize: 10, marginTop: 2, alignSelf: 'flex-end', marginLeft: 30 },
@@ -727,17 +797,16 @@ const s = StyleSheet.create({
   emptyTxt: { color: Colors.muted, fontSize: 15 },
   composer: {
     flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10,
-    paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(247,244,232,0.12)',
-    backgroundColor: Colors.teal,
+    paddingVertical: 8, paddingRight: 14, backgroundColor: 'transparent',
   },
   round: {
     width: 42, height: 42, borderRadius: 21, backgroundColor: Colors.gold,
     alignItems: 'center', justifyContent: 'center',
   },
-  roundGhost: { backgroundColor: 'rgba(247,244,232,0.14)' },
+  roundGhost: { backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.20)' },
   input: {
-    flex: 1, backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.2)',
-    borderRadius: 21, paddingHorizontal: 15, paddingTop: 10, paddingBottom: 10,
+    flex: 1, minHeight: 48, backgroundColor: 'rgba(247,244,232,0.10)', borderWidth: 1, borderColor: 'rgba(247,244,232,0.2)',
+    borderRadius: 24, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
     color: Colors.cream, fontSize: 15.5, maxHeight: 110,
   },
   recPill: {
@@ -762,13 +831,13 @@ const s = StyleSheet.create({
   editTxt: { color: Colors.cream, fontSize: 13, fontWeight: '600' },
   replyArrow: { color: Colors.gold, fontSize: 18, fontWeight: '700', marginRight: 8 },
   quote: {
-    borderLeftWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 5,
+    alignSelf: 'stretch', borderLeftWidth: 4, borderRadius: 8, padding: 8, marginBottom: 5,
   },
-  quoteMine: { borderLeftColor: '#D9A100', backgroundColor: 'rgba(8,48,46,0.25)' },
+  quoteMine: { borderLeftColor: Colors.gold, backgroundColor: 'rgba(8,48,46,0.15)' },
   quoteTheirs: { borderLeftColor: Colors.gold, backgroundColor: 'rgba(245,184,0,0.14)' },
   quoteName: { fontSize: 12.5, fontWeight: '700' },
   quoteNameTheirs: { color: '#B8860B' },
-  quoteTxtMine: { color: 'rgba(247,244,232,0.85)' },
+  quoteTxtMine: { color: 'rgba(8,48,46,0.82)' },
   quoteBody: { fontSize: 13, lineHeight: 17 },
   quoteBodyTheirs: { color: Colors.ink },
   bubbleDel: { opacity: 0.75 },

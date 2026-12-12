@@ -19,7 +19,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 // Universal press feedback: scale 0.97 in ~120ms on press-in, spring back on
 // release. Replaces per-screen pressed opacity where a physical feel is wanted.
 export function PressableScale({
-  children, onPress, onLongPress, disabled, style, hitSlop, accessibilityLabel,
+  children, onPress, onLongPress, disabled, style, hitSlop, accessibilityLabel, scaleTo = 0.97, delayLongPress,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
@@ -28,6 +28,8 @@ export function PressableScale({
   style?: StyleProp<ViewStyle>;
   hitSlop?: number;
   accessibilityLabel?: string;
+  scaleTo?: number;
+  delayLongPress?: number;
 }) {
   const scale = useSharedValue(1);
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
@@ -35,10 +37,11 @@ export function PressableScale({
     <AnimatedPressable
       onPress={onPress}
       onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
       disabled={disabled}
       hitSlop={hitSlop}
       accessibilityLabel={accessibilityLabel}
-      onPressIn={() => { scale.set(withTiming(0.97, { duration: 120, easing: EASE_OUT })); }}
+      onPressIn={() => { scale.set(withTiming(scaleTo, { duration: 120, easing: EASE_OUT })); }}
       onPressOut={() => { scale.set(withSpring(1, SPRING_PRESS)); }}
       style={[anim, style, disabled && { opacity: 0.55 }]}
     >
