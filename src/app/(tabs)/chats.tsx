@@ -97,6 +97,7 @@ export default function Chats() {
   const [delTarget, setDelTarget] = useState<{ kind: 'conversation' | 'event'; id: number; name: string } | null>(null);
   const scrollY = useSharedValue(0);
   const listBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
+  const [ctrlH, setCtrlH] = useState(116);
   const entranceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -223,16 +224,16 @@ export default function Chats() {
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />}
             onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
             scrollEventThrottle={16}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 100, paddingBottom: 16 }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: ctrlH + 14, paddingBottom: 16 }}
             ListEmptyComponent={<Empty text={tab === 'Chats' ? 'No chats yet — find someone on People and say hi.' : 'No event group chats yet — join an event to open its chat.'} />}
           />
         </BlurTargetView>
-        <View style={styles.floatingControls}>
+        <View style={styles.floatingControls} onLayout={(e) => setCtrlH(e.nativeEvent.layout.height)}>
           <BlurView
             blurTarget={listBlurTarget}
             blurMethod="dimezisBlurViewSdk31Plus"
             intensity={30}
-            tint="dark"
+            tint="default"
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
@@ -275,7 +276,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden', borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(247,244,232,0.12)',
   },
-  headerScrim: { backgroundColor: 'rgba(8,48,46,0.42)' },
+  headerScrim: { backgroundColor: 'rgba(11,61,58,0.55)' },
   controlsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 10 },
 
   // rows — cards float on the teal with air around them

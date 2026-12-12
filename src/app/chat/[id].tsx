@@ -25,6 +25,7 @@ type PendingPayload = {
   body: string; att?: Staged | null; once: boolean; reply?: number | null;
 };
 
+type Reaction = { emoji: string; count: number; mine: boolean };
 type Msg = MediaMsg & {
   id: number; sender_id: number;
   body: string; time: string; at?: string;
@@ -32,8 +33,24 @@ type Msg = MediaMsg & {
   localUri?: string;
   pending?: PendingPayload;
   edited?: boolean; deleted?: boolean; entering?: boolean;
+  reactions?: Reaction[] | null;
   reply?: { id: number; mine: boolean; name: string; body: string; kind?: string | null; deleted?: boolean } | null;
 };
+
+// The poll's updates map ships reactions as the raw emoji → [userIds] map;
+// full message payloads use the {emoji,count,mine} array. Normalize the map.
+function rxFromMap(map: any, myId?: number): Reaction[] | null {
+  if (!map || typeof map !== 'object') return null;
+  const out = Object.entries(map)
+    .map(([emoji, ids]) => {
+      const list = Array.isArray(ids) ? ids.map(Number) : [];
+      return { emoji, count: list.length, mine: myId != null && list.includes(myId) };
+    })
+    .filter((r) => r.count > 0);
+  return out.length ? out : null;
+}
+
+const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 type Presence = { online: boolean; lastSeen?: string | null };
 
 function presenceLabel(p?: Presence | null, typing?: boolean): { text: string; live: boolean } {
@@ -57,6 +74,16 @@ function dayLabel(at?: string): string | null {
   if (d.toDateString() === now.toDateString()) return 'Today';
   if (d.toDateString() === new Date(now.getTime() - 864e5).toDateString()) return 'Yesterday';
   return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
+function fmtInfoTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const t = new Date(iso);
+  const now = new Date();
+  const hm = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (t.toDateString() === now.toDateString()) return hm;
+  if (t.toDateString() === new Date(now.getTime() - 864e5).toDateString()) return `Yesterday, ${hm}`;
+  return `${t.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${hm}`;
 }
 
 const KIND_LABEL: Record<string, string> = { image: '📷 Photo', audio: '🎤 Voice note', video: '🎬 Video', file: '📄 File' };
@@ -87,6 +114,8 @@ export default function ChatThread() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportFor, setReportFor] = useState<Msg | null>(null);
   const [fwdMsgs, setFwdMsgs] = useState<Msg[] | null>(null);
+  const [infoFor, setInfoFor] = useState<Msg | null>(null);
+  const [info, setInfo] = useState<any>(null);
   const lastId = useRef(0);
   const listBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const seenIds = useRef<Set<number> | null>(null);
@@ -126,8 +155,9 @@ export default function ChatThread() {
           if (!u) return m;
           const next = { ...m };
           if (m.sender_id === user?.id && u.status && u.status !== m.status) next.status = u.status;
-          if (u.deleted && !m.deleted) { next.deleted = true; next.body = ''; next.attachment = null; next.attachment_kind = null; }
+          if (u.deleted && !m.deleted) { next.deleted = true; next.body = ''; next.attachment = null; next.attachment_kind = null; next.reactions = null; }
           else if (u.edited !== !!m.edited || u.body !== m.body) { next.edited = !!u.edited; next.body = u.body; }
+          if (u.reactions !== undefined) next.reactions = rxFromMap(u.reactions, user?.id);
           return next;
         }));
       }
@@ -259,6 +289,30 @@ export default function ChatThread() {
     setReportFor(m);
   };
 
+  const reactTo = async (m: Msg, emoji: string) => {
+    haptic.light();
+    setSel(new Set());
+    try {
+      const d = await api.post(`/chat/${id}`, { do: 'react', id: m.id, emoji });
+      if (d.reactions !== undefined) {
+        setItems((old) => old.map((x) => x.id === m.id ? { ...x, reactions: d.reactions?.length ? d.reactions : null } : x));
+      }
+    } catch (e: any) { showAlert('Couldn’t react', e instanceof ApiError ? e.firstError() : e?.message); }
+  };
+
+  const openInfo = async (m: Msg) => {
+    setSel(new Set());
+    setInfoFor(m);
+    setInfo(null);
+    try {
+      const d = await api.get(`/chat/${id}/info/${m.id}`);
+      setInfo(d);
+    } catch (e: any) {
+      setInfoFor(null);
+      showAlert('Message info unavailable', e instanceof ApiError ? e.firstError() : e?.message);
+    }
+  };
+
   const report = async (reason: string) => {
     const m = reportFor; setReportFor(null);
     if (!m) return;
@@ -274,6 +328,10 @@ export default function ChatThread() {
   const canReplySel = !!selOne && !selOne.deleted;
   const canRepSel = !!selOne && selOne.sender_id !== user?.id;
   const canFwdSel = items.some((m) => sel.has(m.id) && !m.deleted);
+  const canInfoSel = !!selOne && selOne.sender_id === user?.id && !selOne.deleted
+    && selOne.status !== 'sending' && selOne.status !== 'failed';
+  const canReactSel = !!selOne && !selOne.deleted
+    && selOne.status !== 'sending' && selOne.status !== 'failed';
 
   const doForward = async (t: ForwardTarget) => {
     const msgs = fwdMsgs ?? [];
@@ -465,7 +523,7 @@ export default function ChatThread() {
                     mine={mine}
                     animate={!!m.entering}
                     onEntered={() => { m.entering = false; }}
-                    style={[s.row, r.last ? { marginBottom: 8 } : { marginBottom: 2 }, sel.has(m.id) && s.rowSel]}
+                    style={[s.row, { marginBottom: (r.last ? 8 : 2) + (m.reactions?.length ? 8 : 0) }, sel.has(m.id) && s.rowSel]}
                   >
                     <Pressable
                       onLongPress={() => { if (!selecting && m.status !== 'sending' && m.status !== 'failed') setSel(new Set([m.id])); }}
@@ -479,6 +537,7 @@ export default function ChatThread() {
                       {!mine && (r.last ? (
                         <Avatar uri={mediaUrl(other?.avatar)} name={other?.name} size={28} />
                       ) : <View style={s.avatarSpace} />)}
+                      <View style={s.bubbleWrap}>
                       <View style={[
                         s.bubble,
                         mine ? s.mine : s.theirs,
@@ -521,6 +580,24 @@ export default function ChatThread() {
                           </Text>
                         )}
                       </View>
+                      {!!m.reactions?.length && !m.deleted && (
+                        <View style={[s.rxRow, mine ? s.rxRowMine : s.rxRowTheirs]}>
+                          {m.reactions.map((rx) => (
+                            <Pressable
+                              key={rx.emoji}
+                              hitSlop={4}
+                              onPress={() => {
+                                if (selecting) { toggleSel(m); return; }
+                                if (m.status !== 'sending' && m.status !== 'failed') void reactTo(m, rx.emoji);
+                              }}
+                              style={({ pressed }) => [s.rxPill, rx.mine && s.rxPillMine, pressed && { opacity: 0.75 }]}
+                            >
+                              <Text style={s.rxTxt}>{rx.emoji}{rx.count > 1 ? ` ${rx.count}` : ''}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
+                      </View>
                     </Pressable>
                   </MessageEntrance>
                 );
@@ -532,7 +609,7 @@ export default function ChatThread() {
               blurTarget={listBlurTarget}
               blurMethod="dimezisBlurViewSdk31Plus"
               intensity={40}
-              tint="dark"
+              tint="default"
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
@@ -563,6 +640,11 @@ export default function ChatThread() {
                   {canFwdSel && (
                     <Pressable onPress={() => setFwdMsgs(items.filter((m) => sel.has(m.id) && !m.deleted))} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
                       <Text style={s.menuDots}>➦</Text>
+                    </Pressable>
+                  )}
+                  {canInfoSel && selOne && (
+                    <Pressable onPress={() => void openInfo(selOne)} hitSlop={10} accessibilityLabel="Message info" style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.menuDots}>ℹ</Text>
                     </Pressable>
                   )}
                   <Pressable onPress={delSel} hitSlop={10} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.6 }]}>
@@ -596,6 +678,28 @@ export default function ChatThread() {
             </View>
 
           </View>
+
+          {/* Quick reactions — long-press a bubble and this bar docks above the composer */}
+          {canReactSel && selOne && (
+            <View style={s.rxBarWrap} pointerEvents="box-none">
+              <View style={s.rxBar}>
+                {QUICK_REACTIONS.map((emoji) => {
+                  const active = !!selOne.reactions?.some((rx) => rx.emoji === emoji && rx.mine);
+                  return (
+                    <Pressable
+                      key={emoji}
+                      onPress={() => void reactTo(selOne, emoji)}
+                      hitSlop={6}
+                      accessibilityLabel={`React ${emoji}`}
+                      style={({ pressed }) => [s.rxChoice, active && s.rxChoiceOn, pressed && { transform: [{ scale: 1.18 }] }]}
+                    >
+                      <Text style={s.rxChoiceTxt}>{emoji}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </View>
 
         {replying && (
@@ -737,6 +841,53 @@ export default function ChatThread() {
         visible={!!fwdMsgs} onClose={() => setFwdMsgs(null)} onPick={doForward}
         excludeConversationId={Number(id)}
       />
+
+      {/* Message info — WhatsApp-style delivery/read breakdown for own messages */}
+      <Modal visible={!!infoFor} transparent animationType="slide" onRequestClose={() => setInfoFor(null)}>
+        <Pressable style={s.infoBackdrop} onPress={() => setInfoFor(null)}>
+          <Pressable style={s.infoSheet} onPress={() => {}}>
+            <View style={s.infoHandle} />
+            <Text style={s.infoTitle}>Message info</Text>
+            {!!infoFor?.body && (
+              <View style={s.infoQuote}>
+                <Text numberOfLines={2} style={s.infoQuoteTxt}>{infoFor.body}</Text>
+              </View>
+            )}
+            {!info ? (
+              <Text style={s.infoLoading}>Loading…</Text>
+            ) : (
+              <>
+                {([
+                  { label: 'Sent', at: info.sent_at, icon: '✓', gold: false },
+                  { label: 'Delivered', at: info.delivered_at, icon: '✓✓', gold: false },
+                  { label: 'Read', at: info.read_at, icon: '✓✓', gold: true },
+                ] as const).map((row) => (
+                  <View key={row.label} style={s.infoRow}>
+                    <Text style={[s.infoTick, row.gold && info.read_at ? { color: Colors.gold } : null]}>{row.icon}</Text>
+                    <Text style={s.infoLabel}>{row.label}</Text>
+                    <Text style={s.infoTime}>{row.at ? fmtInfoTime(row.at) : '—'}</Text>
+                  </View>
+                ))}
+                {!!info.is_group && !!info.readers?.length && (
+                  <>
+                    <Text style={s.infoSection}>Read by</Text>
+                    {info.readers.map((r: any) => (
+                      <View key={r.id} style={s.infoRow}>
+                        <Avatar uri={mediaUrl(r.avatar)} name={r.name} size={30} />
+                        <Text style={[s.infoLabel, { flex: 1 }]} numberOfLines={1}>{r.name}</Text>
+                        <Text style={s.infoTime}>{r.read ? fmtInfoTime(r.read_at) : '—'}</Text>
+                      </View>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            <Pressable onPress={() => setInfoFor(null)} hitSlop={8} style={({ pressed }) => [s.infoClose, pressed && { opacity: 0.8 }]}>
+              <Text style={s.infoCloseTxt}>Close</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -749,7 +900,7 @@ const s = StyleSheet.create({
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, overflow: 'hidden',
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(247,244,232,0.14)',
   },
-  headScrim: { backgroundColor: 'rgba(8,48,46,0.36)' },
+  headScrim: { backgroundColor: 'rgba(11,61,58,0.55)' },
   head: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
     paddingVertical: 8, backgroundColor: 'transparent',
@@ -773,7 +924,71 @@ const s = StyleSheet.create({
   rowPress: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   avatarSpace: { width: 28, height: 28 },
   rowSel: { backgroundColor: 'rgba(245,184,0,0.12)', borderRadius: 14 },
-  bubble: { maxWidth: '80%', borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+  bubbleWrap: { maxWidth: '80%' },
+  bubble: { borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+
+  // reaction pills — overlap the bubble's bottom edge like WhatsApp
+  rxRow: {
+    flexDirection: 'row', gap: 4, marginTop: -8, paddingHorizontal: 8, zIndex: 2,
+  },
+  rxRowMine: { justifyContent: 'flex-end' },
+  rxRowTheirs: { justifyContent: 'flex-start' },
+  rxPill: {
+    backgroundColor: Colors.cream, borderRadius: 12, paddingHorizontal: 6, paddingVertical: 2,
+    borderWidth: 1, borderColor: 'rgba(26,46,44,0.12)',
+    shadowColor: '#08302E', shadowOpacity: 0.18, shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 }, elevation: 3,
+  },
+  rxPillMine: { backgroundColor: Colors.gold, borderColor: Colors.gold },
+  rxTxt: { fontSize: 12, color: Colors.ink, fontWeight: '600' },
+
+  // quick-reaction bar docked above the composer while a message is selected
+  rxBarWrap: {
+    position: 'absolute', bottom: 6, left: 0, right: 0, alignItems: 'center', zIndex: 20,
+  },
+  rxBar: {
+    flexDirection: 'row', gap: 2, backgroundColor: 'rgba(8,48,46,0.92)',
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5,
+    borderWidth: 1, borderColor: 'rgba(247,244,232,0.18)',
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 }, elevation: 8,
+  },
+  rxChoice: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  rxChoiceOn: { backgroundColor: 'rgba(245,184,0,0.25)' },
+  rxChoiceTxt: { fontSize: 22 },
+
+  // message-info sheet
+  infoBackdrop: { flex: 1, backgroundColor: 'rgba(4,20,18,0.6)', justifyContent: 'flex-end' },
+  infoSheet: {
+    backgroundColor: Colors.tealDeep, borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26,
+    borderTopWidth: 1, borderColor: 'rgba(247,244,232,0.14)',
+  },
+  infoHandle: {
+    alignSelf: 'center', width: 38, height: 4, borderRadius: 2,
+    backgroundColor: 'rgba(247,244,232,0.25)', marginBottom: 12,
+  },
+  infoTitle: { color: Colors.cream, fontSize: 17, fontWeight: '800', marginBottom: 10 },
+  infoQuote: {
+    borderLeftWidth: 3, borderLeftColor: Colors.gold, backgroundColor: 'rgba(247,244,232,0.08)',
+    borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, marginBottom: 12,
+  },
+  infoQuoteTxt: { color: Colors.muted, fontSize: 13.5, lineHeight: 18 },
+  infoLoading: { color: Colors.muted, fontSize: 14, paddingVertical: 18, textAlign: 'center' },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  infoTick: { color: Colors.muted, fontSize: 13, fontWeight: '700', width: 26 },
+  infoLabel: { color: Colors.cream, fontSize: 14.5, fontWeight: '600', flex: 1 },
+  infoTime: { color: Colors.muted, fontSize: 12.5, fontWeight: '600' },
+  infoSection: {
+    color: Colors.gold, fontSize: 12, fontWeight: '800', letterSpacing: 0.6,
+    textTransform: 'uppercase', marginTop: 12, marginBottom: 2,
+  },
+  infoClose: {
+    marginTop: 14, alignSelf: 'center', backgroundColor: 'rgba(247,244,232,0.1)',
+    borderRadius: 999, paddingHorizontal: 22, paddingVertical: 9,
+    borderWidth: 1, borderColor: 'rgba(247,244,232,0.2)',
+  },
+  infoCloseTxt: { color: Colors.cream, fontSize: 13.5, fontWeight: '700' },
   mine: { backgroundColor: Colors.gold, alignSelf: 'flex-end' },
   theirs: {
     backgroundColor: Colors.cream, borderWidth: 1, borderColor: 'rgba(26,46,44,0.08)',

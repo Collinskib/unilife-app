@@ -481,7 +481,7 @@ export default function EventChat() {
               blurTarget={listBlurTarget}
               blurMethod="dimezisBlurViewSdk31Plus"
               intensity={40}
-              tint="dark"
+              tint="default"
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
@@ -663,7 +663,7 @@ const s = StyleSheet.create({
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, overflow: 'hidden',
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(247,244,232,0.14)',
   },
-  headScrim: { backgroundColor: 'rgba(8,48,46,0.36)' },
+  headScrim: { backgroundColor: 'rgba(11,61,58,0.55)' },
   head: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
     paddingVertical: 8, backgroundColor: 'transparent',
