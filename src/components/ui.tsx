@@ -337,8 +337,8 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true }:
 
   return (
     <View style={styles.header}>
-      <BlurView intensity={42} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,48,46,0.22)' }]} />
+      <BlurView intensity={42} tint="default" pointerEvents="none" style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(11,61,58,0.78)' }]} />
       <Animated.View style={rowAnim}>
       <View style={styles.headerRow}>
         <Pressable onPress={() => setSideOpen(true)} hitSlop={10} style={styles.burger} accessibilityLabel="Open menu">
