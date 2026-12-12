@@ -25,6 +25,7 @@ type PendingPayload = {
   body: string; att?: Staged | null; reply?: number | null;
 };
 
+type Reaction = { emoji: string; count: number; mine: boolean };
 type Msg = MediaMsg & {
   id: number; sender_id: number; sender_name?: string; sender_photo?: string | null;
   body: string; time: string; at?: string;
@@ -32,8 +33,24 @@ type Msg = MediaMsg & {
   localUri?: string;
   pending?: PendingPayload;
   pinned?: boolean; host?: boolean; edited?: boolean; deleted?: boolean; entering?: boolean;
+  reactions?: Reaction[] | null;
   reply?: { id: number; mine: boolean; name: string; body: string; kind?: string | null; deleted?: boolean } | null;
 };
+
+// The poll's updates map ships reactions as the raw emoji → [userIds] map;
+// full message payloads use the {emoji,count,mine} array. Normalize the map.
+function rxFromMap(map: any, myId?: number): Reaction[] | null {
+  if (!map || typeof map !== 'object') return null;
+  const out = Object.entries(map)
+    .map(([emoji, ids]) => {
+      const list = Array.isArray(ids) ? ids.map(Number) : [];
+      return { emoji, count: list.length, mine: myId != null && list.includes(myId) };
+    })
+    .filter((r) => r.count > 0);
+  return out.length ? out : null;
+}
+
+const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
 const KIND_LABEL: Record<string, string> = { image: '📷 Photo', audio: '🎤 Voice note', video: '🎬 Video', file: '📄 File' };
 const replyPreview = (r: NonNullable<Msg['reply']>) =>
@@ -104,9 +121,10 @@ export default function EventChat() {
           const u = d.updates[m.id];
           if (!u) return m;
           const next = { ...m };
-          if (u.deleted && !m.deleted) { next.deleted = true; next.body = ''; next.attachment = null; next.attachment_kind = null; }
+          if (u.deleted && !m.deleted) { next.deleted = true; next.body = ''; next.attachment = null; next.attachment_kind = null; next.reactions = null; }
           else if (u.edited !== !!m.edited || u.body !== m.body) { next.edited = !!u.edited; next.body = u.body; }
           if (u.pinned !== undefined) next.pinned = !!u.pinned;
+          if (u.reactions !== undefined) next.reactions = rxFromMap(u.reactions, user?.id);
           return next;
         }));
       }
@@ -117,7 +135,7 @@ export default function EventChat() {
     } catch (e: any) {
       if (e?.status === 403) setDenied(true);
     }
-  }, [id]);
+  }, [id, user?.id]);
 
   useEffect(() => {
     load();
@@ -342,12 +360,25 @@ export default function EventChat() {
   const toggleMute = () =>
     api.post(`/events/${id}/chat`, { do: muted ? 'unmute' : 'mute' }).then(() => setMuted(!muted)).catch(() => {});
 
+  const reactTo = async (m: Msg, emoji: string) => {
+    haptic.light();
+    setSel(new Set());
+    try {
+      const d = await api.post(`/events/${id}/chat`, { do: 'react', mid: m.id, emoji });
+      if (d.reactions !== undefined) {
+        setItems((old) => old.map((x) => x.id === m.id ? { ...x, reactions: d.reactions?.length ? d.reactions : null } : x));
+      }
+    } catch (e: any) { showAlert('Couldn’t react', e instanceof ApiError ? e.firstError() : e?.message); }
+  };
+
   const selecting = sel.size > 0;
   const selOne = sel.size === 1 ? items.find((x) => sel.has(x.id)) : undefined;
   const canEditSel = !!selOne && selOne.sender_id === user?.id && !selOne.deleted && !!selOne.body;
   const canPinSel = isHost && !!selOne && !selOne.deleted;
   const canReplySel = !!selOne && !selOne.deleted;
   const canRepSel = !!selOne && selOne.sender_id !== user?.id;
+  const canReactSel = !!selOne && !selOne.deleted
+    && selOne.status !== 'sending' && selOne.status !== 'failed';
   const canFwdSel = items.some((m) => sel.has(m.id) && !m.deleted);
 
   const doForward = async (t: ForwardTarget) => {
@@ -413,7 +444,7 @@ export default function EventChat() {
                     mine={mine}
                     animate={!!m.entering}
                     onEntered={() => { m.entering = false; }}
-                    style={[s.row, r.last ? { marginBottom: 9 } : { marginBottom: 2 }, sel.has(m.id) && s.rowSel]}
+                    style={[s.row, { marginBottom: (r.last ? 9 : 2) + (m.reactions?.length ? 8 : 0) }, sel.has(m.id) && s.rowSel]}
                   >
                     <Pressable
                       onLongPress={() => { if (!selecting && m.status !== 'sending' && m.status !== 'failed') setSel(new Set([m.id])); }}
@@ -428,6 +459,7 @@ export default function EventChat() {
                           <Avatar uri={mediaUrl(m.sender_photo)} name={m.sender_name} size={28} />
                         </Pressable>
                       ) : <View style={s.avatarSpace} />)}
+                      <View style={s.bubbleWrap}>
                       <View style={[
                         s.bubble,
                         mine ? s.mine : s.theirs,
@@ -469,6 +501,24 @@ export default function EventChat() {
                             {mine && m.status === 'sending' ? '  ⏱' : mine && m.status === 'failed' ? '  ⚠ tap to retry' : ''}
                           </Text>
                         )}
+                      </View>
+                      {!!m.reactions?.length && !m.deleted && (
+                        <View style={[s.rxRow, mine ? s.rxRowMine : s.rxRowTheirs]}>
+                          {m.reactions.map((rx) => (
+                            <Pressable
+                              key={rx.emoji}
+                              hitSlop={4}
+                              onPress={() => {
+                                if (selecting) { toggleSel(m); return; }
+                                if (m.status !== 'sending' && m.status !== 'failed') void reactTo(m, rx.emoji);
+                              }}
+                              style={({ pressed }) => [s.rxPill, rx.mine && s.rxPillMine, pressed && { opacity: 0.75 }]}
+                            >
+                              <Text style={s.rxTxt}>{rx.emoji}{rx.count > 1 ? ` ${rx.count}` : ''}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
                       </View>
                     </Pressable>
                   </MessageEntrance>
@@ -525,6 +575,28 @@ export default function EventChat() {
               </Pressable>
             )}
           </View>
+
+          {/* Quick reactions — long-press a bubble and this bar docks above the composer */}
+          {canReactSel && selOne && (
+            <View style={s.rxBarWrap} pointerEvents="box-none">
+              <View style={s.rxBar}>
+                {QUICK_REACTIONS.map((emoji) => {
+                  const active = !!selOne.reactions?.some((rx) => rx.emoji === emoji && rx.mine);
+                  return (
+                    <Pressable
+                      key={emoji}
+                      onPress={() => void reactTo(selOne, emoji)}
+                      hitSlop={6}
+                      accessibilityLabel={`React ${emoji}`}
+                      style={({ pressed }) => [s.rxChoice, active && s.rxChoiceOn, pressed && { transform: [{ scale: 1.18 }] }]}
+                    >
+                      <Text style={s.rxChoiceTxt}>{emoji}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </View>
 
         {replying && (
@@ -688,7 +760,38 @@ const s = StyleSheet.create({
   rowPress: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   avatarSpace: { width: 28, height: 28 },
   rowSel: { backgroundColor: 'rgba(245,184,0,0.12)', borderRadius: 14 },
-  bubble: { maxWidth: '80%', borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+  bubbleWrap: { maxWidth: '80%' },
+  bubble: { borderRadius: 18, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 6 },
+
+  // reaction pills — overlap the bubble's bottom edge like WhatsApp
+  rxRow: {
+    flexDirection: 'row', gap: 4, marginTop: -8, paddingHorizontal: 8, zIndex: 2,
+  },
+  rxRowMine: { justifyContent: 'flex-end' },
+  rxRowTheirs: { justifyContent: 'flex-start' },
+  rxPill: {
+    backgroundColor: Colors.cream, borderRadius: 12, paddingHorizontal: 6, paddingVertical: 2,
+    borderWidth: 1, borderColor: 'rgba(26,46,44,0.12)',
+    shadowColor: '#08302E', shadowOpacity: 0.18, shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 }, elevation: 3,
+  },
+  rxPillMine: { backgroundColor: Colors.gold, borderColor: Colors.gold },
+  rxTxt: { fontSize: 12, color: Colors.ink, fontWeight: '600' },
+
+  // quick-reaction bar docked above the composer while a message is selected
+  rxBarWrap: {
+    position: 'absolute', bottom: 6, left: 0, right: 0, alignItems: 'center', zIndex: 20,
+  },
+  rxBar: {
+    flexDirection: 'row', gap: 2, backgroundColor: 'rgba(8,48,46,0.92)',
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5,
+    borderWidth: 1, borderColor: 'rgba(247,244,232,0.18)',
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 }, elevation: 8,
+  },
+  rxChoice: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  rxChoiceOn: { backgroundColor: 'rgba(245,184,0,0.25)' },
+  rxChoiceTxt: { fontSize: 22 },
   mine: { backgroundColor: Colors.gold, alignSelf: 'flex-end' },
   theirs: {
     backgroundColor: Colors.cream, borderWidth: 1, borderColor: 'rgba(26,46,44,0.08)',
