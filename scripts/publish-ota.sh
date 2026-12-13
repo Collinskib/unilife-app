@@ -12,7 +12,9 @@
 # Usage: scripts/publish-ota.sh "what changed"
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MSG="${1:?usage: scripts/publish-ota.sh \"update message\"}"
+ALLOW_DIRTY=0
+if [ "${1:-}" = "--allow-dirty" ]; then ALLOW_DIRTY=1; shift; fi
+MSG="${1:?usage: scripts/publish-ota.sh [--allow-dirty] \"update message\"}"
 
 # Serialize concurrent runs: the script swaps app.json's runtimeVersion
 # mid-publish, so two overlapping runs clobber each other and every publish
@@ -20,6 +22,22 @@ MSG="${1:?usage: scripts/publish-ota.sh \"update message\"}"
 LOCK_DIR="$(git rev-parse --git-dir 2>/dev/null || echo /tmp)"
 exec 9>"$LOCK_DIR/publish-ota.lock"
 flock 9
+
+# Refuse to publish a dirty tree: `eas update` bundles the working tree, NOT
+# git HEAD, so half-finished edits ship to every device. A mid-refactor
+# publish crash-looped the whole fleet once. Pass --allow-dirty only when you
+# really mean it (e.g. republishing an emergency fix from a clean worktree
+# whose only diff is intentional).
+DIRTY=0
+git diff --quiet && git diff --cached --quiet || DIRTY=1
+[ -n "$(git ls-files --others --exclude-standard -- src app.json eas.json 2>/dev/null)" ] && DIRTY=1
+if [ "$ALLOW_DIRTY" != 1 ] && [ "$DIRTY" = 1 ]; then
+  echo "Refusing to publish: working tree has uncommitted changes." >&2
+  echo "eas update bundles the working tree, not git HEAD — commit first," >&2
+  echo "or pass --allow-dirty if the tree state is intentional." >&2
+  git status --short | head -10 >&2
+  exit 1
+fi
 BRIDGE_RUNTIME="1a545415f6be9b948b4c6c4b4c1f81f1d1e5fa9a"
 BACKUP="$(mktemp)"
 cp app.json "$BACKUP"
