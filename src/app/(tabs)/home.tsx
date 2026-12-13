@@ -1,4 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -25,6 +26,7 @@ const SERVICE_CATS = ['Tutoring & Lessons', 'Cleaning', 'Laundry', 'Hair & Beaut
 const HOUSING_CATS = ['Single room', 'Bed-sitter', 'One bedroom', 'Two bedroom', 'Shared room', 'Hostel bed space', 'Whole house / apartment'];
 const catsFor = (t: string) => (t === 'service' ? SERVICE_CATS : t === 'housing' ? HOUSING_CATS : PRODUCT_CATS);
 const sellLabels = { product: 'Marketplace', service: 'Services', housing: 'Housing' } as const;
+const HEADER_INSETS_KEY = 'unilife.header-insets.v5';
 
 export default function Home() {
   const { user } = useAuth();
@@ -52,6 +54,7 @@ export default function Home() {
   const [wavedIds, setWavedIds] = useState<number[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
   const [headerInsets, setHeaderInsets] = useState<Record<string, number>>({});
+  const [headerInsetsLoaded, setHeaderInsetsLoaded] = useState(false);
   const [courseFilter, setCourseFilter] = useState('');
   const [yearFilter, setYearFilter] = useState<string | null>(null);
   const scrollY = useSharedValue(0);
@@ -63,6 +66,27 @@ export default function Home() {
   const campus = useCampus();
   const headerInset = headerInsets[tab] ?? (tab === 'People' ? 300 : 150);
   const lastDeepLinkKey = useRef<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(HEADER_INSETS_KEY).then(raw => {
+      if (!active) return;
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw);
+          if (saved && typeof saved === 'object') setHeaderInsets(prev => ({ ...saved, ...prev }));
+        } catch {}
+      }
+      setHeaderInsetsLoaded(true);
+    }).catch(() => setHeaderInsetsLoaded(true));
+    return () => { active = false; };
+  }, []);
+
+  React.useEffect(() => {
+    if (headerInsetsLoaded) {
+      AsyncStorage.setItem(HEADER_INSETS_KEY, JSON.stringify(headerInsets)).catch(() => {});
+    }
+  }, [headerInsets, headerInsetsLoaded]);
 
   const resetScrollChrome = useCallback(() => {
     scrollY.set(0);
@@ -420,6 +444,7 @@ export default function Home() {
       {user && user.email_verified === false && <VerifyBanner email={user.email} />}
       <Animated.View style={{ flex: 1 }} entering={FadeInDown.duration(320)}>
       <View style={{ flex: 1 }}>
+      {headerInsetsLoaded && headerInsets[tab] !== undefined && (
       <Animated.View key={contentKey} style={StyleSheet.absoluteFill} entering={contentEnter} exiting={contentExit}>
       <Animated.FlatList
         ref={listRef as any}
@@ -493,13 +518,21 @@ export default function Home() {
           : <FeedSkeleton />}
       />
       </Animated.View>
+      )}
       </View>
       <View
         pointerEvents="box-none"
         style={styles.headerOverlay}
         onLayout={(e) => {
           const height = e.nativeEvent.layout.height;
-          setHeaderInsets(prev => height > (prev[tab] ?? 0) ? { ...prev, [tab]: height } : prev);
+          if (height > 100 && scrollY.get() < 1) {
+            setHeaderInsets(prev => {
+              const existing = prev[tab];
+              return existing !== undefined && Math.abs(existing - height) < 1
+                ? prev
+                : { ...prev, [tab]: height };
+            });
+          }
         }}
       >
         <Header

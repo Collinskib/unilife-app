@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text,
   TextInput, TextInputProps, View,
@@ -8,8 +9,8 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
-  Easing, SharedValue, interpolate, interpolateColor, useAnimatedStyle, useSharedValue,
-  withRepeat, withSequence, withSpring, withTiming,
+  Easing, SharedValue, interpolate, interpolateColor, makeMutable, useAnimatedReaction,
+  useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { api } from '@/lib/api';
 import { setCampus, useCampus } from '@/lib/campus';
@@ -244,37 +245,70 @@ function SegDivider({ hidden }: { hidden: boolean }) {
   return <Animated.View style={[styles.segDivider, anim]} />;
 }
 
+// The pill lives in module-level mutables shared by every Segmented instance.
+// The header is keyed per tab, so each switch remounts the control; globals
+// let the spring start at *press time* (before the heavy new screen renders)
+// and keep running uninterrupted through the remount on the UI thread.
+let segLastWidth = 0;
+let segLastTargetX = -1;
+const segPillX = makeMutable(0);
+const segPillW = makeMutable(0);
+const segPillReady = makeMutable(0);
+
+function segSlideTo(idx: number, count: number, animated: boolean) {
+  if (!segLastWidth) return;
+  const itemW = (segLastWidth - SEG_PAD * 2 - SEG_DIVIDER_W * (count - 1)) / count;
+  const targetX = SEG_PAD + idx * (itemW + SEG_DIVIDER_W);
+  if (animated) {
+    segPillX.set(withSpring(targetX, SEG_SLIDE));
+    segPillW.set(withSpring(itemW, SEG_SLIDE));
+    segPillReady.set(withSpring(1, SPRING_SNAP));
+  } else {
+    segPillX.set(targetX);
+    segPillW.set(itemW);
+    segPillReady.set(1);
+  }
+  segLastTargetX = targetX;
+}
+
 export function Segmented({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
-  const [w, setW] = useState(0);
-  const ox = useSharedValue(0);
-  const ow = useSharedValue(0);
-  const ready = useSharedValue(0);
+  const [w, setW] = useState(segLastWidth);
   const idx = Math.max(0, options.indexOf(value));
 
   useEffect(() => {
     if (!w) return;
     const itemW = (w - SEG_PAD * 2 - SEG_DIVIDER_W * (options.length - 1)) / options.length;
-    ox.set(withSpring(SEG_PAD + idx * (itemW + SEG_DIVIDER_W), SEG_SLIDE));
-    ow.set(withSpring(itemW, SEG_SLIDE));
-    ready.set(withSpring(1, SPRING_SNAP));
-  }, [idx, w, options.length, ox, ow, ready]);
+    const targetX = SEG_PAD + idx * (itemW + SEG_DIVIDER_W);
+    // Already sliding there (started at press time) or already in place — don't restart.
+    if (Math.abs(targetX - segLastTargetX) < 0.5) return;
+    // First layout of the session places the pill without a slide-in;
+    // external changes (deep links, width changes) animate from here.
+    segSlideTo(idx, options.length, segLastTargetX >= 0);
+  }, [idx, w, options.length]);
 
   const pill = useAnimatedStyle(() => ({
-    width: ow.get(),
-    opacity: ready.get(),
-    transform: [{ translateX: ox.get() }],
+    width: segPillW.get(),
+    opacity: segPillReady.get(),
+    transform: [{ translateX: segPillX.get() }],
   }));
 
   return (
-    <View style={styles.segWrap} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+    <View style={styles.segWrap} onLayout={(e) => { segLastWidth = e.nativeEvent.layout.width; setW(segLastWidth); }}>
       <Animated.View pointerEvents="none" style={[styles.segPill, pill]}><View style={styles.segPillSheen} /></Animated.View>
       {options.map((o, i) => {
         const active = o === value;
         return (
           <React.Fragment key={o}>
             {i > 0 && <SegDivider hidden={idx === i - 1 || idx === i} />}
-            <SegItem label={o} active={active} index={i} pillX={ox} pillW={ow}
-              onPress={() => { if (o !== value) { haptic.light(); onChange(o); } }} />
+            <SegItem label={o} active={active} index={i} pillX={segPillX} pillW={segPillW}
+              onPress={() => {
+                if (o === value) return;
+                haptic.light();
+                // Kick the slide off *now*, on the UI thread, so it runs while
+                // the next screen is still rendering on the JS thread.
+                segSlideTo(i, options.length, true);
+                onChange(o);
+              }} />
           </React.Fragment>
         );
       })}
@@ -283,6 +317,114 @@ export function Segmented({ options, value, onChange }: { options: string[]; val
 }
 
 // ---- header: logo + bell + avatar, university pill, segmented nav ----
+const SUBHEADER_HEIGHTS_KEY = 'unilife.subheader-heights.v1';
+const subheaderHeightCache: Record<string, number> = {};
+let subheaderHeightsPromise: Promise<void> | null = null;
+
+function loadSubheaderHeights(): Promise<void> {
+  if (!subheaderHeightsPromise) {
+    subheaderHeightsPromise = AsyncStorage.getItem(SUBHEADER_HEIGHTS_KEY).then(raw => {
+      if (!raw) return;
+      try {
+        const saved = JSON.parse(raw);
+        if (saved && typeof saved === 'object') {
+          const current = { ...subheaderHeightCache };
+          Object.assign(subheaderHeightCache, saved, current);
+        }
+      } catch {}
+    }).catch(() => {});
+  }
+  return subheaderHeightsPromise;
+}
+
+function rememberSubheaderHeight(key: string, height: number) {
+  if (Math.abs((subheaderHeightCache[key] ?? 0) - height) < 0.5) return;
+  subheaderHeightCache[key] = height;
+  AsyncStorage.setItem(SUBHEADER_HEIGHTS_KEY, JSON.stringify(subheaderHeightCache)).catch(() => {});
+}
+
+void loadSubheaderHeights();
+
+function CollapsibleHeaderChrome({ chromeKey, scrollY, hasCollapsible, children }: {
+  chromeKey: string;
+  scrollY?: SharedValue<number>;
+  hasCollapsible: boolean;
+  children: React.ReactNode;
+}) {
+  const fallbackHeight = hasCollapsible ? 201 : 112;
+  const [subHeight, setSubHeight] = useState(() => subheaderHeightCache[chromeKey] ?? fallbackHeight);
+  const [activeChromeKey, setActiveChromeKey] = useState(chromeKey);
+
+  if (activeChromeKey !== chromeKey) {
+    setActiveChromeKey(chromeKey);
+    setSubHeight(subheaderHeightCache[chromeKey] ?? fallbackHeight);
+  }
+
+  const chrome = useSharedValue(1);
+  const chromeTarget = useSharedValue(1);
+  const scrollDirection = useSharedValue(0);
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    // Tab switch: snap the chrome fully open instantly. Animating it open here
+    // would let the header be measured mid-animation, polluting the cached
+    // per-tab insets with transient heights.
+    chrome.set(1);
+    chromeTarget.set(1);
+    scrollDirection.set(0);
+    let active = true;
+    loadSubheaderHeights().then(() => {
+      const cached = subheaderHeightCache[chromeKey];
+      if (active && cached) setSubHeight(cached);
+    });
+    return () => { active = false; };
+  }, [chromeKey, chrome, chromeTarget, scrollDirection]);
+
+  useAnimatedReaction(
+    () => scrollY?.get() ?? 0,
+    (y, previous) => {
+      if (!scrollY) return;
+      const before = previous ?? 0;
+      const delta = y - before;
+      if ((delta > 0 && scrollDirection.get() < 0) || (delta < 0 && scrollDirection.get() > 0)) {
+        scrollDirection.set(0);
+      }
+      scrollDirection.set(scrollDirection.get() + delta);
+      const duration = reducedMotion ? 0 : 180;
+      if (scrollDirection.get() > 6 && y > 48 && chromeTarget.get() !== 0) {
+        chromeTarget.set(0);
+        chrome.set(withTiming(0, { duration }));
+      } else if ((scrollDirection.get() < -6 || y < 24) && chromeTarget.get() !== 1) {
+        chromeTarget.set(1);
+        chrome.set(withTiming(1, { duration }));
+      }
+    },
+  );
+
+  // Directional collapse: hide quickly when scrolling down, reopen immediately
+  // when scrolling up instead of waiting until the absolute scroll offset is near the top.
+  const subAnim = useAnimatedStyle(() => ({
+    height: subHeight * chrome.get(),
+    opacity: chrome.get(),
+  }));
+
+  return (
+    <Animated.View style={[{ overflow: 'hidden' }, subAnim]}>
+      {/* measure the inner wrapper, not the collapsing outer view — the
+          outer starts collapsed while scrolling, so measuring it would record
+          the wrong height */}
+      <View style={{ paddingTop: 12, paddingBottom: 12, gap: 12 }}
+        onLayout={(e) => {
+          const height = e.nativeEvent.layout.height;
+          setSubHeight(height);
+          rememberSubheaderHeight(chromeKey, height);
+        }}>
+        {children}
+      </View>
+    </Animated.View>
+  );
+}
+
 let unisCache: Promise<any[]> | null = null;
 function fetchUnis(): Promise<any[]> {
   if (!unisCache) {
@@ -385,17 +527,14 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
-  const subH = useSharedValue(0);
   const hasCollapsible = !!collapsible;
+  const chromeKey = [
+    campusPicker ? 'campus' : 'no-campus',
+    seg ? 'seg' : 'no-seg',
+    collapsible ? 'collapsible' : 'no-collapsible',
+    floating ? 'floating' : 'no-floating',
+  ].join(':');
 
-  // Collapse the campus/segment row plus any contextual chrome as the feed
-  // scrolls. The header stays in flow, so shrinking it hands space back to the list.
-  const subAnim = useAnimatedStyle(() => {
-    if (!scrollY) return {};
-    const collapseDistance = hasCollapsible ? Math.max(48, subH.get() * 0.65) : 48;
-    const t = Math.min(Math.max(scrollY.get() / collapseDistance, 0), 1);
-    return { height: subH.get() * (1 - t), opacity: 1 - t };
-  });
   const rowAnim = useAnimatedStyle(() => {
     if (!scrollY) return {};
     const t = Math.min(Math.max(scrollY.get() / 64, 0), 1);
@@ -421,17 +560,11 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
       </View>
       </Animated.View>
       {(campusPicker || seg || collapsible) && (
-      <Animated.View style={[{ overflow: 'hidden' }, subAnim]}>
-        {/* measure the inner wrapper, not the collapsing outer view — the
-            outer starts at height 0, so measuring it would keep it at 0
-            forever and the campus pill + segmented row would never show */}
-        <View style={{ paddingTop: 12, paddingBottom: 12, gap: 12 }}
-          onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
-        {campusPicker && <CampusPickerButton userUniversityId={user?.university_id} />}
-        {seg && <Segmented {...seg} />}
-        {collapsible}
-        </View>
-      </Animated.View>
+        <CollapsibleHeaderChrome chromeKey={chromeKey} scrollY={scrollY} hasCollapsible={hasCollapsible}>
+          {campusPicker && <CampusPickerButton userUniversityId={user?.university_id} />}
+          {seg && <Segmented {...seg} />}
+          {collapsible}
+        </CollapsibleHeaderChrome>
       )}
       {floating && (
         <View style={{ paddingTop: 10 }}>
