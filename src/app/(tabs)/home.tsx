@@ -432,7 +432,7 @@ export default function Home() {
         scrollEventThrottle={16}
         numColumns={isNetworkGrid ? networkColumns : 1}
         columnWrapperStyle={isNetworkGrid ? { gap: networkGap, justifyContent: 'flex-start' } : undefined}
-        contentContainerStyle={{ paddingHorizontal: horizontalPadding, paddingTop: headerInset + 12, gap: 12, paddingBottom: tab === 'People' ? 112 : 30 }}
+        contentContainerStyle={{ paddingHorizontal: horizontalPadding, paddingTop: headerInset + (tab === 'People' ? 12 : 0), gap: 12, paddingBottom: tab === 'People' ? 112 : 30 }}
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
             {tab !== 'People' && (

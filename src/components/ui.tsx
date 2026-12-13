@@ -293,6 +293,83 @@ function fetchUnis(): Promise<any[]> {
   return unisCache;
 }
 
+export function CampusPickerButton({ userUniversityId, style }: { userUniversityId?: number | null; style?: any }) {
+  const campus = useCampus();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [unis, setUnis] = useState<any[] | null>(null);
+  const [uniFilter, setUniFilter] = useState('');
+  const campusName = campus.id === null ? 'All universities' : campus.name;
+  const openPicker = () => {
+    setPickerOpen(true);
+    setUniFilter('');
+    if (unis === null) { fetchUnis().then(setUnis); }
+  };
+  const pick = (id: number | null, name: string) => {
+    setCampus(id, name);
+    setPickerOpen(false);
+  };
+  const filteredUnis = (unis ?? []).filter((u) =>
+    !uniFilter || u.name.toLowerCase().includes(uniFilter.trim().toLowerCase()));
+  return (
+    <>
+      <Pressable
+        style={[styles.uniPill, style]}
+        onPress={openPicker}
+        accessibilityRole="button"
+        accessibilityLabel={`Change university. Currently showing ${campusName}`}
+      >
+        <Text style={styles.uniPillText} numberOfLines={1}>📍 {campusName}</Text>
+        <Text style={[styles.uniPillChevron, { transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }]}>▾</Text>
+      </Pressable>
+
+      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
+        <View style={styles.sheetOverlay}>
+          <BlurView intensity={24} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPickerOpen(false)} />
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.grabber} />
+            <Text style={styles.sheetTitle}>Choose a university</Text>
+            <TextInput
+              style={styles.sheetSearch}
+              placeholder="Search universities…"
+              placeholderTextColor="rgba(26,46,44,0.45)"
+              value={uniFilter}
+              onChangeText={setUniFilter}
+              autoCorrect={false}
+            />
+            <FlatList
+              data={filteredUnis}
+              keyExtractor={(u) => String(u.id)}
+              style={{ maxHeight: 380 }}
+              keyboardShouldPersistTaps="handled"
+              ListHeaderComponent={
+                <Pressable style={styles.uniRow} onPress={() => pick(null, 'All universities')}>
+                  <Text style={styles.uniRowText}>All universities</Text>
+                  {campus.id === null && <Text style={styles.uniRowCheck}>✓</Text>}
+                </Pressable>
+              }
+              renderItem={({ item: u }) => (
+                <Pressable style={styles.uniRow} onPress={() => pick(u.id, u.name)}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.uniRowText}>{u.name}</Text>
+                    {userUniversityId === u.id && <Text style={styles.uniRowYours}>your campus</Text>}
+                  </View>
+                  {campus.id === u.id && <Text style={styles.uniRowCheck}>✓</Text>}
+                </Pressable>
+              )}
+              ListEmptyComponent={
+                <Text style={{ color: 'rgba(26,46,44,0.55)', textAlign: 'center', paddingVertical: 24 }}>
+                  {unis === null ? 'Loading…' : 'No universities match.'}
+                </Text>
+              }
+            />
+          </Pressable>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
 export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, collapsible, floating }: {
   user?: { id?: number; name?: string; avatar?: string | null; university?: { name?: string } | null; university_id?: number | null } | null;
   uni?: string;
@@ -305,13 +382,9 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
   /** Contextual controls that stay pinned below the primary row. */
   floating?: React.ReactNode;
 }) {
-  const campus = useCampus();
   const router = useRouter();
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
-  const [unis, setUnis] = useState<any[] | null>(null);
-  const [uniFilter, setUniFilter] = useState('');
   const subH = useSharedValue(0);
   const hasCollapsible = !!collapsible;
 
@@ -328,18 +401,6 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
     const t = Math.min(Math.max(scrollY.get() / 64, 0), 1);
     return { transform: [{ scale: interpolate(t, [0, 1], [1, 0.96], 'clamp') }] };
   });
-  const openPicker = () => {
-    setPickerOpen(true);
-    setUniFilter('');
-    if (unis === null) { fetchUnis().then(setUnis); }
-  };
-  const pick = (id: number | null, name: string) => {
-    setCampus(id, name);
-    setPickerOpen(false);
-  };
-  const filteredUnis = (unis ?? []).filter((u) =>
-    !uniFilter || u.name.toLowerCase().includes(uniFilter.trim().toLowerCase()));
-
   return (
     <View style={styles.header}>
       <BlurView intensity={42} tint="default" pointerEvents="none" style={StyleSheet.absoluteFill} />
@@ -366,12 +427,7 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
             forever and the campus pill + segmented row would never show */}
         <View style={{ paddingTop: 12, paddingBottom: 12, gap: 12 }}
           onLayout={(e) => subH.set(e.nativeEvent.layout.height)}>
-        {campusPicker && (
-        <Pressable style={styles.uniPill} onPress={openPicker}>
-          <Text style={styles.uniPillText} numberOfLines={1}>📍 {campus.id === null ? 'All universities' : campus.name}</Text>
-          <Text style={[styles.uniPillChevron, { transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }]}>▾</Text>
-        </Pressable>
-        )}
+        {campusPicker && <CampusPickerButton userUniversityId={user?.university_id} />}
         {seg && <Segmented {...seg} />}
         {collapsible}
         </View>
@@ -400,51 +456,6 @@ export function Header({ user, uni, seg, onBell, scrollY, campusPicker = true, c
               <Text style={{ fontSize: 18 }}>✏️</Text>
               <Text style={styles.uniRowText}>Edit profile</Text>
             </Pressable>
-          </Pressable>
-        </View>
-      </Modal>
-
-      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
-        <View style={styles.sheetOverlay}>
-          <BlurView intensity={24} tint="dark" pointerEvents="none" style={StyleSheet.absoluteFill} />
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPickerOpen(false)} />
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.grabber} />
-            <Text style={styles.sheetTitle}>Browse a campus</Text>
-            <TextInput
-              style={styles.sheetSearch}
-              placeholder="Search universities…"
-              placeholderTextColor={Colors.muted}
-              value={uniFilter}
-              onChangeText={setUniFilter}
-              autoCorrect={false}
-            />
-            <FlatList
-              data={filteredUnis}
-              keyExtractor={(u) => String(u.id)}
-              style={{ maxHeight: 380 }}
-              keyboardShouldPersistTaps="handled"
-              ListHeaderComponent={
-                <Pressable style={styles.uniRow} onPress={() => pick(null, 'All universities')}>
-                  <Text style={styles.uniRowText}>All universities</Text>
-                  {campus.id === null && <Text style={styles.uniRowCheck}>✓</Text>}
-                </Pressable>
-              }
-              renderItem={({ item: u }) => (
-                <Pressable style={styles.uniRow} onPress={() => pick(u.id, u.name)}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.uniRowText}>{u.name}</Text>
-                    {user?.university_id === u.id && <Text style={styles.uniRowYours}>your campus</Text>}
-                  </View>
-                  {campus.id === u.id && <Text style={styles.uniRowCheck}>✓</Text>}
-                </Pressable>
-              )}
-              ListEmptyComponent={
-                <Text style={{ color: Colors.muted, textAlign: 'center', paddingVertical: 24 }}>
-                  {unis === null ? 'Loading…' : 'No universities match.'}
-                </Text>
-              }
-            />
           </Pressable>
         </View>
       </Modal>
@@ -634,7 +645,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: Colors.line,
   },
   uniRowText: { color: Colors.ink, fontSize: 15, fontWeight: '700' },
-  uniRowYours: { color: Colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 1 },
+  uniRowYours: { color: 'rgba(26,46,44,0.55)', fontSize: 11.5, fontWeight: '600', marginTop: 1 },
   uniRowCheck: { color: Colors.teal, fontSize: 16, fontWeight: '800' },
   toastWrap: {
     position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center',
