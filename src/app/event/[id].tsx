@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useCachedResource } from '@/lib/cache';
@@ -14,6 +14,49 @@ export default function EventDetail() {
   const res = useCachedResource<any>(`/events/${id}`);
   const e = res.data;
   const setE = res.setData;
+
+  const [invQ, setInvQ] = React.useState('');
+  const [invResults, setInvResults] = React.useState<any[]>([]);
+  const [invBusy, setInvBusy] = React.useState<number | null>(null);
+  const searchTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const searchPeople = (q: string) => {
+    setInvQ(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    if (q.trim().length < 2) { setInvResults([]); return; }
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const r = await api.get(`/people?q=${encodeURIComponent(q.trim())}`);
+        setInvResults(Array.isArray(r) ? r.slice(0, 5) : (r.people ?? []).slice(0, 5));
+      } catch { setInvResults([]); }
+    }, 300);
+  };
+  const invite = async (person: any) => {
+    if (invBusy !== null) return;
+    setInvBusy(person.id);
+    try {
+      const r = await api.post(`/events/${id}/invites`, { user_id: person.id });
+      setE((p: any) => (p ? { ...p, invitees: [...(p.invitees ?? []), r.invitee] } : p));
+      setInvQ(''); setInvResults([]);
+    } catch (err: any) {
+      Alert.alert('Could not invite', err?.message ?? 'Try again.');
+    } finally { setInvBusy(null); }
+  };
+  const revokeInvite = (person: any) => {
+    Alert.alert('Revoke invite?', `${person.name} will be removed from the event.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Revoke', style: 'destructive', onPress: async () => {
+          try {
+            await api.del(`/events/${id}/invites/${person.id}`);
+            setE((p: any) => (p ? { ...p, invitees: (p.invitees ?? []).filter((x: any) => x.id !== person.id) } : p));
+          } catch {
+            Alert.alert('Could not revoke', 'Check your connection and try again.');
+          }
+        },
+      },
+    ]);
+  };
 
   const rsvp = async (type: string) => {
     const r = await api.post(`/events/${id}/rsvp`, { type });
@@ -89,6 +132,38 @@ export default function EventDetail() {
             <View style={{ flex: 1 }}><Button title="🗑 Delete" kind="cream" onPress={destroy} /></View>
           </View>
         )}
+        {e.is_mine && e.visibility === 'invite' && (
+          <Card>
+            <Text style={styles.invTitle}>Invited people</Text>
+            <Text style={styles.invSub}>Only invited people can open this event.</Text>
+            <TextInput
+              style={styles.invInput}
+              value={invQ}
+              onChangeText={searchPeople}
+              placeholder="Search people to invite…"
+              placeholderTextColor='rgba(26,46,44,0.4)'
+            />
+            {invResults
+              .filter((p) => !(e.invitees ?? []).some((x: any) => x.id === p.id))
+              .map((p) => (
+                <Pressable key={p.id} onPress={() => invite(p)} style={styles.invRow}>
+                  {p.avatar ? <Image source={{ uri: p.avatar }} style={styles.invAvatar} /> : <View style={[styles.invAvatar, styles.invAvatarPh]}><Text style={styles.invAvatarTx}>{(p.name ?? '?')[0]}</Text></View>}
+                  <Text style={styles.invName}>{p.name}</Text>
+                  <Text style={styles.invAdd}>{invBusy === p.id ? '…' : '+ Invite'}</Text>
+                </Pressable>
+              ))}
+            {(e.invitees ?? []).map((p: any) => (
+              <View key={p.id} style={styles.invRow}>
+                {p.avatar ? <Image source={{ uri: p.avatar }} style={styles.invAvatar} /> : <View style={[styles.invAvatar, styles.invAvatarPh]}><Text style={styles.invAvatarTx}>{(p.name ?? '?')[0]}</Text></View>}
+                <Text style={styles.invName}>{p.name}</Text>
+                <Pressable onPress={() => revokeInvite(p)} hitSlop={8}><Text style={styles.invRevoke}>Revoke</Text></Pressable>
+              </View>
+            ))}
+            {!(e.invitees ?? []).length && !invResults.length && (
+              <Text style={styles.invSub}>Nobody invited yet — search above to add people.</Text>
+            )}
+          </Card>
+        )}
         <Button title="💬 Event group chat" kind="cream" onPress={() => router.push(`/event-chat/${e.id}`)} />
         <Button
           title="🔗 Share invite link"
@@ -106,6 +181,16 @@ export default function EventDetail() {
 }
 
 const styles = StyleSheet.create({
+  invTitle: { color: Colors.ink, fontSize: 15, fontWeight: '800' },
+  invSub: { color: 'rgba(26,46,44,0.55)', fontSize: 12, marginTop: 2, marginBottom: 8 },
+  invInput: { backgroundColor: 'rgba(26,46,44,0.06)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, color: Colors.ink, fontSize: 14, marginBottom: 6 },
+  invRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  invAvatar: { width: 30, height: 30, borderRadius: 15 },
+  invAvatarPh: { backgroundColor: Colors.teal, alignItems: 'center', justifyContent: 'center' },
+  invAvatarTx: { color: Colors.gold, fontSize: 13, fontWeight: '800' },
+  invName: { flex: 1, color: Colors.ink, fontSize: 14, fontWeight: '600' },
+  invAdd: { color: Colors.gold, fontSize: 13, fontWeight: '800' },
+  invRevoke: { color: Colors.danger, fontSize: 13, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: Colors.teal },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
