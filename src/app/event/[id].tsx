@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useCachedResource } from '@/lib/cache';
@@ -90,6 +90,16 @@ export default function EventDetail() {
           </View>
         )}
         <Button title="💬 Event group chat" kind="cream" onPress={() => router.push(`/event-chat/${e.id}`)} />
+        <Button
+          title="🔗 Share invite link"
+          kind="cream"
+          onPress={() => {
+            Share.share({
+              message: `${e.title} on UniLife — https://unilife.co.ke/events/${e.id}`,
+              url: `https://unilife.co.ke/events/${e.id}`,
+            }).catch(() => {});
+          }}
+        />
       </ScrollView>
     </SafeAreaView>
   );
