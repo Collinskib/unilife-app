@@ -49,6 +49,30 @@ export default function EventDetail() {
     searchTimer.current = setTimeout(() => loadInvites(invMode, invQ, invUni), 300);
   }, [invMode, invQ, invUni, loadInvites]);
 
+  const [joinBusy, setJoinBusy] = React.useState(false);
+  const requestJoin = async () => {
+    setJoinBusy(true);
+    try {
+      await api.post(`/events/${id}/join-request`);
+      setE((p: any) => (p ? { ...p, join_request: 'pending' } : p));
+    } catch (err: any) {
+      Alert.alert('Could not send request', err?.message ?? 'Try again.');
+    } finally { setJoinBusy(false); }
+  };
+  const respondRequest = async (person: any, action: 'approve' | 'decline') => {
+    try {
+      const r = await api.post(`/events/${id}/join-requests/${person.id}/${action}`);
+      setE((p: any) => {
+        if (!p) return p;
+        const next = { ...p, pending_requests: (p.pending_requests ?? []).filter((x: any) => x.id !== person.id) };
+        if (action === 'approve' && r.invitee) next.invitees = [...(p.invitees ?? []), r.invitee];
+        return next;
+      });
+    } catch (err: any) {
+      Alert.alert('Something went wrong', err?.message ?? 'Try again.');
+    }
+  };
+
   const invite = async (person: any) => {
     if (invBusy !== null) return;
     setInvBusy(person.id);
@@ -139,10 +163,29 @@ export default function EventDetail() {
             {!!e.description && <Text style={styles.desc}>{e.description}</Text>}
           </View>
         </Card>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button title={e.status === 'going' ? 'Joined ✓' : 'Join'} onPress={() => rsvp('going')} />
-          <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} kind="cream" onPress={() => rsvp('interested')} />
-        </View>
+        {e.can_access === false ? (
+          <Card>
+            <Text style={styles.invTitle}>🔒 Invite-only event</Text>
+            <Text style={styles.invSub}>You can view this because someone shared the link. Ask the host to let you in.</Text>
+            {!e.join_request && (
+              <Button title={joinBusy ? 'Sending…' : '✋ Request to join'} onPress={requestJoin} />
+            )}
+            {e.join_request === 'pending' && (
+              <Text style={[styles.invSub, { color: Colors.teal, fontWeight: '700' }]}>⏳ Request pending — the host will review it</Text>
+            )}
+            {e.join_request === 'declined' && (
+              <>
+                <Text style={[styles.invSub, { color: '#b91c1c' }]}>Your previous request was declined.</Text>
+                <Button title={joinBusy ? 'Sending…' : 'Request again'} kind="cream" onPress={requestJoin} />
+              </>
+            )}
+          </Card>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button title={e.status === 'going' ? 'Joined ✓' : 'Join'} onPress={() => rsvp('going')} />
+            <Button title={e.status === 'interested' ? 'Interested ✓' : 'Interested'} kind="cream" onPress={() => rsvp('interested')} />
+          </View>
+        )}
         {e.is_mine && (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}><Button title="✏️ Edit event" kind="cream" onPress={() => router.push(`/event/new?id=${e.id}`)} /></View>
@@ -192,6 +235,22 @@ export default function EventDetail() {
                   </Pressable>
                 </View>
               ))}
+            {(e.pending_requests ?? []).length > 0 && (
+              <>
+                <Text style={[styles.invTitle, { marginTop: 10 }]}>⏳ Requests to join · {(e.pending_requests ?? []).length}</Text>
+                {(e.pending_requests ?? []).map((p: any) => (
+                  <View key={p.id} style={styles.invRow}>
+                    {p.avatar ? <Image source={{ uri: p.avatar }} style={styles.invAvatar} /> : <View style={[styles.invAvatar, styles.invAvatarPh]}><Text style={styles.invAvatarTx}>{(p.name ?? '?')[0]}</Text></View>}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.invName} numberOfLines={1}>{p.name}</Text>
+                      {!!p.university && <Text style={styles.invMeta} numberOfLines={1}>{p.university}</Text>}
+                    </View>
+                    <Pressable onPress={() => respondRequest(p, 'approve')} hitSlop={8}><Text style={styles.invAdd}>Approve</Text></Pressable>
+                    <Pressable onPress={() => respondRequest(p, 'decline')} hitSlop={8}><Text style={styles.invRevoke}>Decline</Text></Pressable>
+                  </View>
+                ))}
+              </>
+            )}
             <Text style={[styles.invTitle, { marginTop: 10 }]}>Invited · {(e.invitees ?? []).length}</Text>
             {(e.invitees ?? []).map((p: any) => (
               <View key={p.id} style={styles.invRow}>
