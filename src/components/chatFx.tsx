@@ -4,6 +4,7 @@ import { BlurView } from 'expo-blur';
 import Animated, {
   interpolate, scrollTo, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
 } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { haptic, PressableScale } from '@/components/motion';
 import { Colors } from '@/constants/theme';
 
@@ -115,7 +116,9 @@ export function SendButton({ onPress, disabled }: { onPress: () => void; disable
         accessibilityLabel="Send message"
         style={[fx.sendButton, disabled && { opacity: 0.45 }]}
       >
-        <Text style={fx.sendText}>↑</Text>
+        <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+          <Path d="M12 19V5m0 0-6 6m6-6 6 6" stroke={Colors.tealDeep} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+        </Svg>
       </PressableScale>
     </Animated.View>
   );

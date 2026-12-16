@@ -78,7 +78,7 @@ export default function Study() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Header user={user} scrollY={scrollY} campusPicker={false} />
-      <ScrollView style={{ flex: 1 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <ScrollView style={{ flex: 1 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} colors={[Colors.gold]} progressBackgroundColor={Colors.tealDeep} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Text style={styles.title}>Study</Text>
         <View style={styles.campusContext}>
           <CampusPickerButton userUniversityId={(user as any)?.university_id} />

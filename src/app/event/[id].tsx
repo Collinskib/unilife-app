@@ -75,6 +75,7 @@ export default function EventDetail() {
             <Text style={styles.meta}>📍 {e.venue}</Text>
             <Text style={styles.meta}>👥 {e.attendees_count} going · hosted by {e.organizer}</Text>
             {!e.is_free && <Text style={[styles.meta, { color: Colors.teal, fontWeight: '800' }]}>🎟 KSh {e.price}</Text>}
+            {e.visibility === 'invite' && <Text style={[styles.meta, { color: Colors.gold, fontWeight: '700' }]}>🔒 Invite only — share the link to invite people</Text>}
             {!!e.description && <Text style={styles.desc}>{e.description}</Text>}
           </View>
         </Card>

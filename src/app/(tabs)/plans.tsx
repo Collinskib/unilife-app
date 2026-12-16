@@ -37,7 +37,7 @@ export default function Plans() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Header user={user} scrollY={scrollY} />
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} colors={[Colors.gold]} progressBackgroundColor={Colors.tealDeep} />} onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16} contentContainerStyle={{ padding: 16, gap: 16 }}>
         <Text style={styles.title}>My Plans</Text>
 
         <Section title="Going to" show={d.going.length}>

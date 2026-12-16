@@ -220,7 +220,7 @@ export default function Chats() {
             data={tab === 'Chats' ? d.conversations : d.groups}
             keyExtractor={x => String(x.id)}
             renderItem={tab === 'Chats' ? convRow : groupRow}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} colors={[Colors.gold]} progressBackgroundColor={Colors.tealDeep} />}
             onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
             scrollEventThrottle={16}
             contentContainerStyle={{ paddingHorizontal: 16, paddingTop: ctrlH + 14, paddingBottom: 16 }}

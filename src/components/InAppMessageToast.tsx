@@ -5,6 +5,7 @@ import {
   ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View,
   type TextInputInstance,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import Animated, {
   Extrapolation, FadeIn, FadeOut, LinearTransition, cancelAnimation, interpolate,
   useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming,
@@ -257,7 +258,9 @@ export default function InAppMessageToast() {
                 {status === 'sending' ? (
                   <ActivityIndicator size="small" color={Colors.tealDeep} />
                 ) : (
-                  <Text style={styles.sendText}>↑</Text>
+                  <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                    <Path d="M12 19V5m0 0-6 6m6-6 6 6" stroke={Colors.tealDeep} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+                  </Svg>
                 )}
               </PressableScale>
             </Animated.View>

@@ -209,7 +209,7 @@ export default function Home() {
     toast(r.saved ? 'Saved — find it in Plans' : 'Removed from saved');
   };
 
-  const refreshCtl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} />;
+  const refreshCtl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.gold} colors={[Colors.gold]} progressBackgroundColor={Colors.tealDeep} />;
   const clearSearch = () => { setQ(''); load(''); };
   const searchBar = (
     <GlassSearchBar

@@ -37,6 +37,7 @@ export default function EventForm() {
   const [isPaid, setIsPaid] = useState(false);
   const [price, setPrice] = useState('');
   const [eligibility, setEligibility] = useState<'own_university' | 'all'>('own_university');
+  const [visibility, setVisibility] = useState<'public' | 'invite'>('public');
   const [unis, setUnis] = useState<any[]>([]);
   const [uniId, setUniId] = useState<number | null>(() => (user as any)?.university_id ?? user?.university?.id ?? null);
   const [photos, setPhotos] = useState<GalleryItem[]>([]);
@@ -61,6 +62,7 @@ export default function EventForm() {
       setMaxParticipants(e.max_participants ? String(e.max_participants) : '');
       setIsPaid(!!e.is_paid); setPrice(e.price != null ? String(e.price) : '');
       setEligibility(e.eligibility === 'all' ? 'all' : 'own_university');
+      setVisibility(e.visibility === 'invite' ? 'invite' : 'public');
       const paths = Array.isArray(e.image_paths) ? e.image_paths : [];
       const urls = Array.isArray(e.images) ? e.images : [];
       setPhotos(paths.map((path: string, index: number) => ({
@@ -91,6 +93,7 @@ export default function EventForm() {
       max_participants: maxParticipants.trim() || undefined,
       is_paid: isPaid ? '1' : '0', price: isPaid ? price.trim() : undefined,
       eligibility,
+      visibility,
       university_id: String(uniId),
       kept_images: photos.filter(x => x.kind === 'existing' && x.path).map(x => x.path),
       cover_key: coverKey,
@@ -180,6 +183,19 @@ export default function EventForm() {
                 </Pressable>
               ))}
             </View>
+          </View>
+          <View style={{ gap: 6 }}>
+            <Label required>Visibility</Label>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {([['public', 'Public'], ['invite', 'Invite only']] as const).map(([v, l]) => (
+                <Pressable key={v} onPress={() => setVisibility(v)} style={[styles.chip, visibility === v && styles.chipOn, { paddingHorizontal: 18 }]}>
+                  <Text style={[styles.chipText, visibility === v && styles.chipTextOn]}>{l}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {visibility === 'invite' && (
+              <Text style={{ color: Colors.muted, fontSize: 12 }}>Hidden from the events feed — only people with the link can join.</Text>
+            )}
           </View>
           <Input placeholder="Description (optional)" value={description} onChangeText={setDescription} multiline style={{ minHeight: 90, textAlignVertical: 'top' }} maxLength={4000} />
         </Card>
