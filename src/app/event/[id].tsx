@@ -16,28 +16,45 @@ export default function EventDetail() {
   const setE = res.setData;
 
   const [invQ, setInvQ] = React.useState('');
+  const [invMode, setInvMode] = React.useState<'friends' | 'university' | 'search'>('friends');
   const [invResults, setInvResults] = React.useState<any[]>([]);
   const [invBusy, setInvBusy] = React.useState<number | null>(null);
+  const [unis, setUnis] = React.useState<any[]>([]);
+  const [invUni, setInvUni] = React.useState<number | null>(null);
   const searchTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const searchPeople = (q: string) => {
-    setInvQ(q);
+  React.useEffect(() => {
+    api.get('/meta').then((m: any) => setUnis(m.universities ?? [])).catch(() => {});
+  }, []);
+
+  const loadInvites = React.useCallback(async (mode: string, q: string, uniId: number | null) => {
+    try {
+      let rows: any[] = [];
+      if (mode === 'friends') {
+        rows = await api.get('/me/following');
+      } else if (mode === 'university') {
+        if (!uniId) { setInvResults([]); return; }
+        const qs = `university_id=${uniId}${q.trim().length >= 2 ? `&q=${encodeURIComponent(q.trim())}` : ''}`;
+        rows = await api.get(`/people?${qs}`);
+      } else {
+        if (q.trim().length < 2) { setInvResults([]); return; }
+        rows = await api.get(`/people?q=${encodeURIComponent(q.trim())}`);
+      }
+      setInvResults((Array.isArray(rows) ? rows : []).slice(0, 15));
+    } catch { setInvResults([]); }
+  }, []);
+
+  React.useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
-    if (q.trim().length < 2) { setInvResults([]); return; }
-    searchTimer.current = setTimeout(async () => {
-      try {
-        const r = await api.get(`/people?q=${encodeURIComponent(q.trim())}`);
-        setInvResults(Array.isArray(r) ? r.slice(0, 5) : (r.people ?? []).slice(0, 5));
-      } catch { setInvResults([]); }
-    }, 300);
-  };
+    searchTimer.current = setTimeout(() => loadInvites(invMode, invQ, invUni), 300);
+  }, [invMode, invQ, invUni, loadInvites]);
+
   const invite = async (person: any) => {
     if (invBusy !== null) return;
     setInvBusy(person.id);
     try {
       const r = await api.post(`/events/${id}/invites`, { user_id: person.id });
       setE((p: any) => (p ? { ...p, invitees: [...(p.invitees ?? []), r.invitee] } : p));
-      setInvQ(''); setInvResults([]);
     } catch (err: any) {
       Alert.alert('Could not invite', err?.message ?? 'Try again.');
     } finally { setInvBusy(null); }
@@ -134,24 +151,48 @@ export default function EventDetail() {
         )}
         {e.is_mine && e.visibility === 'invite' && (
           <Card>
-            <Text style={styles.invTitle}>Invited people</Text>
-            <Text style={styles.invSub}>Only invited people can open this event.</Text>
-            <TextInput
-              style={styles.invInput}
-              value={invQ}
-              onChangeText={searchPeople}
-              placeholder="Search people to invite…"
-              placeholderTextColor='rgba(26,46,44,0.4)'
-            />
+            <Text style={styles.invTitle}>Invite people</Text>
+            <Text style={styles.invSub}>Only invited people can open this event. Share the link below, or add people directly — links only work for invited people.</Text>
+            <View style={styles.invTabs}>
+              {([['friends', '👥 Friends'], ['university', '🏛 University'], ['search', '🔍 Search']] as const).map(([m, l]) => (
+                <Pressable key={m} onPress={() => setInvMode(m)} style={[styles.invTab, invMode === m && styles.invTabOn]}>
+                  <Text style={[styles.invTabTx, invMode === m && styles.invTabTxOn]}>{l}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {invMode === 'university' && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 6 }}>
+                {unis.map((u) => (
+                  <Pressable key={u.id} onPress={() => setInvUni(u.id === invUni ? null : u.id)} style={[styles.invUniChip, invUni === u.id && styles.invTabOn]}>
+                    <Text style={[styles.invTabTx, invUni === u.id && styles.invTabTxOn]} numberOfLines={1}>{u.short_name ?? u.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+            {invMode !== 'friends' && (
+              <TextInput
+                style={styles.invInput}
+                value={invQ}
+                onChangeText={setInvQ}
+                placeholder={invMode === 'university' ? 'Search within university…' : 'Search everyone…'}
+                placeholderTextColor="rgba(26,46,44,0.4)"
+              />
+            )}
             {invResults
               .filter((p) => !(e.invitees ?? []).some((x: any) => x.id === p.id))
               .map((p) => (
-                <Pressable key={p.id} onPress={() => invite(p)} style={styles.invRow}>
+                <View key={p.id} style={styles.invRow}>
                   {p.avatar ? <Image source={{ uri: p.avatar }} style={styles.invAvatar} /> : <View style={[styles.invAvatar, styles.invAvatarPh]}><Text style={styles.invAvatarTx}>{(p.name ?? '?')[0]}</Text></View>}
-                  <Text style={styles.invName}>{p.name}</Text>
-                  <Text style={styles.invAdd}>{invBusy === p.id ? '…' : '+ Invite'}</Text>
-                </Pressable>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.invName} numberOfLines={1}>{p.name}</Text>
+                    {!!p.university && <Text style={styles.invMeta} numberOfLines={1}>{p.university}</Text>}
+                  </View>
+                  <Pressable onPress={() => invite(p)} hitSlop={8} disabled={invBusy !== null}>
+                    <Text style={styles.invAdd}>{invBusy === p.id ? '…' : '+ Invite'}</Text>
+                  </Pressable>
+                </View>
               ))}
+            <Text style={[styles.invTitle, { marginTop: 10 }]}>Invited · {(e.invitees ?? []).length}</Text>
             {(e.invitees ?? []).map((p: any) => (
               <View key={p.id} style={styles.invRow}>
                 {p.avatar ? <Image source={{ uri: p.avatar }} style={styles.invAvatar} /> : <View style={[styles.invAvatar, styles.invAvatarPh]}><Text style={styles.invAvatarTx}>{(p.name ?? '?')[0]}</Text></View>}
@@ -159,8 +200,8 @@ export default function EventDetail() {
                 <Pressable onPress={() => revokeInvite(p)} hitSlop={8}><Text style={styles.invRevoke}>Revoke</Text></Pressable>
               </View>
             ))}
-            {!(e.invitees ?? []).length && !invResults.length && (
-              <Text style={styles.invSub}>Nobody invited yet — search above to add people.</Text>
+            {!(e.invitees ?? []).length && (
+              <Text style={styles.invSub}>Nobody invited yet — add people above.</Text>
             )}
           </Card>
         )}
@@ -191,6 +232,13 @@ const styles = StyleSheet.create({
   invName: { flex: 1, color: Colors.ink, fontSize: 14, fontWeight: '600' },
   invAdd: { color: Colors.gold, fontSize: 13, fontWeight: '800' },
   invRevoke: { color: Colors.danger, fontSize: 13, fontWeight: '700' },
+  invTabs: { flexDirection: 'row', gap: 6, marginVertical: 8 },
+  invTab: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99, backgroundColor: 'rgba(26,46,44,0.06)' },
+  invTabOn: { backgroundColor: Colors.teal },
+  invTabTx: { color: 'rgba(26,46,44,0.6)', fontSize: 12, fontWeight: '700' },
+  invTabTxOn: { color: Colors.gold },
+  invUniChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99, backgroundColor: 'rgba(26,46,44,0.06)', maxWidth: 160 },
+  invMeta: { color: 'rgba(26,46,44,0.5)', fontSize: 11 },
   safe: { flex: 1, backgroundColor: Colors.teal },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   back: { color: Colors.gold, fontSize: 30, fontWeight: '700', marginTop: -4 },
