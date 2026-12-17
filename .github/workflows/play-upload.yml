@@ -27,7 +27,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          RUN_ID=$(gh run list --workflow=android-aab.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId')
+          # When chained from the AAB build, use the EXACT run that triggered
+          # us — querying "latest successful" raced the completion indexing
+          # once and uploaded a stale artifact, which Play then rejected for
+          # a non-increasing versionCode.
+          RUN_ID="${{ github.event.workflow_run.id || '' }}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list --workflow=android-aab.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId')
+          fi
           echo "using run $RUN_ID"
           gh run download "$RUN_ID" -n unilife-release-aab
 
