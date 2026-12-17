@@ -33,7 +33,7 @@ jobs:
           # a non-increasing versionCode.
           RUN_ID="${{ github.event.workflow_run.id || '' }}"
           if [ -z "$RUN_ID" ]; then
-            RUN_ID=$(gh run list --workflow=android-aab.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId')
+            RUN_ID=$(gh run list --workflow=android-aab.yml --limit 10 --json databaseId,conclusion -q '[.[] | select(.conclusion=="success")][0].databaseId')
           fi
           echo "using run $RUN_ID"
           gh run download "$RUN_ID" -n unilife-release-aab
