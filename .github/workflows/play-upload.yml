@@ -5,6 +5,13 @@ name: Play Store Upload
 # nothing passes through a local machine.
 on:
   workflow_dispatch:
+  # Auto-upload whenever an AAB build finishes successfully — building an AAB
+  # is still manual, but once built it always lands on the Play internal
+  # track without a second manual step.
+  workflow_run:
+    workflows: ["Android AAB (Play Store)"]
+    types: [completed]
+
 
 permissions:
   contents: read
@@ -13,6 +20,7 @@ permissions:
 jobs:
   upload:
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Download latest AAB artifact
         env:
